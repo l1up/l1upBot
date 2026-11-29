@@ -13,6 +13,10 @@ public:
 
     static std::string getTexture();
 
+    // The mod's menu button (resources/menu-button.png), sized to match the
+    // vanilla GJ_playBtn2_001.png at the given scale.
+    static cocos2d::CCSprite* createMenuButtonSprite(float vanillaScale);
+
     static std::string getSimplifiedString(std::string str);
 
     static void setBackgroundColor(cocos2d::CCRGBAProtocol* bg);

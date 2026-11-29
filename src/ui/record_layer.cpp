@@ -52,8 +52,7 @@ class $modify(PauseLayer) {
 
         CCSprite* sprite = nullptr;
 
-        sprite = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
-        sprite->setScale(0.35f);
+        sprite = Utils::createMenuButtonSprite(0.35f);
 
 
         CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(sprite,

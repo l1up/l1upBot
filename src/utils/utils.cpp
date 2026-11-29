@@ -203,3 +203,16 @@ void Utils::setBackgroundColor(cocos2d::CCRGBAProtocol* bg) {
 
 	bg->setColor(color);
 }
+cocos2d::CCSprite* Utils::createMenuButtonSprite(float vanillaScale) {
+    cocos2d::CCSprite* vanilla = cocos2d::CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
+    cocos2d::CCSprite* sprite = cocos2d::CCSprite::create("menu-button.png"_spr);
+
+    if (!sprite || sprite->getContentSize().width <= 0.f) {
+        if (vanilla) vanilla->setScale(vanillaScale);
+        return vanilla;
+    }
+
+    float targetWidth = vanilla ? vanilla->getContentSize().width * vanillaScale : 40.f * vanillaScale;
+    sprite->setScale(targetWidth / sprite->getContentSize().width);
+    return sprite;
+}
