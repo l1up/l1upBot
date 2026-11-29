@@ -134,7 +134,7 @@ void Macro::updateTPS() {
     if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
 }
 
-int Macro::save(std::string author, std::string desc, std::string path, bool json) {
+int Macro::save(std::string author, std::string desc, std::string path, bool json, bool overwrite) {
     auto& g = Global::get();
 
     if (g.macro.inputs.empty()) return 31;
@@ -143,7 +143,8 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
 
     int iterations = 0;
 
-    while (std::filesystem::exists(path + extension)) {
+    // Without overwrite, an existing name gets " (1)", " (2)"... appended.
+    while (!overwrite && std::filesystem::exists(path + extension)) {
         iterations++;
 
         if (iterations > 1) {

@@ -97,7 +97,8 @@ public:
         std::string author = authorInput->getString();
         std::string desc = descInput->getString();
 
-        int result = Macro::save(author, desc, path.string(), jsonToggle->isToggled());
+        // Saving with the name of an existing macro replaces that file.
+        int result = Macro::save(author, desc, path.string(), jsonToggle->isToggled(), true);
 
         if (result != 0)
             return FLAlertLayer::create("Error", "There was an error saving the macro. ID: " + std::to_string(result), "Ok")->show();

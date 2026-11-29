@@ -42,7 +42,7 @@ public:
 
     static void recordFrameFix(int frame, PlayerObject* p1, PlayerObject* p2);
 
-    static int save(std::string author, std::string desc, std::string path, bool json = false);
+    static int save(std::string author, std::string desc, std::string path, bool json = false, bool overwrite = false);
 
     static void autoSave(GJGameLevel* level, int number);
 
