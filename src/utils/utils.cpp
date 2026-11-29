@@ -131,7 +131,12 @@ std::time_t Utils::getFileCreationTime(const std::filesystem::path& path) {
 }
 
 std::string Utils::formatTime(std::time_t time) {
-    std::tm tm = *std::localtime(&time);
+    std::tm tm{};
+#ifdef GEODE_IS_WINDOWS
+    localtime_s(&tm, &time);
+#else
+    localtime_r(&time, &tm);
+#endif
     std::ostringstream oss;
     oss << std::put_time(&tm, "%Y-%m-%d %H:%M:%S");
     return oss.str();

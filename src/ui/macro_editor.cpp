@@ -1,29 +1,34 @@
 #include "macro_editor.hpp"
 #include "record_layer.hpp"
 
-#include <Geode/modify/CCEGLView.hpp>
 #include <Geode/modify/FLAlertLayer.hpp>
 
 MacroEditLayer* editLayer = nullptr;
 
 #ifdef GEODE_IS_WINDOWS
 
-class $modify(CCEGLView) {
-    void onGLFWMouseMoveCallBack(GLFWwindow* v1, double v2, double v3) {
-        CCEGLView::onGLFWMouseMoveCallBack(v1, v2, v3);
+// CCEGLView::onGLFWMouseMoveCallBack is inlined in 2.2081 and can't be hooked
+// anymore, so listen to Geode's mouse move event instead. Geode sends it before
+// cocos updates its stored mouse position, so read the position one tick later.
+$execute {
+    MouseMoveEvent().listen([](int32_t, int32_t) {
+        if (editLayer) {
+            Loader::get()->queueInMainThread([] {
+                if (!editLayer) return;
 
-        if (!editLayer) return;
+                CCScene* scene = CCDirector::get()->getRunningScene();
+                if (!scene) return;
 
-        CCScene* scene = CCDirector::get()->getRunningScene();
-        if (MacroEditLayer* layer = scene->getChildByType<MacroEditLayer>(0))
-            editLayer = layer;
-        else
-            return;
+                if (MacroEditLayer* layer = scene->getChildByType<MacroEditLayer>(0)) {
+                    editLayer = layer;
+                    editLayer->updateHover(getMousePos());
+                }
+            });
+        }
 
-        editLayer->updateHover(getMousePos());
-        
-    }
-};
+        return false; // never consume the event
+    }).leak();
+}
 
 #endif
 
