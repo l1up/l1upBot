@@ -43,6 +43,14 @@ std::string Utils::narrow(const wchar_t* str) {
 #endif
 }
 
+std::filesystem::path Utils::toPath(const std::string& str) {
+#ifdef GEODE_IS_WINDOWS
+    return std::filesystem::path(widen(str));
+#else
+    return std::filesystem::path(str);
+#endif
+}
+
 std::wstring Utils::widen(const char* str) {
 #ifdef GEODE_IS_ANDROID
 
@@ -182,7 +190,7 @@ std::string Utils::getSimplifiedString(std::string str) {
     return str;
 }
 
-void Utils::setBackgroundColor(cocos2d::extension::CCScale9Sprite* bg) {
+void Utils::setBackgroundColor(cocos2d::CCRGBAProtocol* bg) {
     cocos2d::ccColor3B color = Mod::get()->getSettingValue<cocos2d::ccColor3B>("background_color");
 
 	if (color == ccc3(51, 68, 153))

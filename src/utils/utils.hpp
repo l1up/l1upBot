@@ -15,7 +15,7 @@ public:
 
     static std::string getSimplifiedString(std::string str);
 
-    static void setBackgroundColor(cocos2d::extension::CCScale9Sprite* bg);
+    static void setBackgroundColor(cocos2d::CCRGBAProtocol* bg);
 
     static std::vector<std::string> splitByChar(std::string str, char splitChar);
 
@@ -25,6 +25,9 @@ public:
     static inline auto narrow(const std::wstring& str) {
         return narrow(str.c_str());
     }
+
+    // UTF-8 string to a filesystem path (wide on Windows, as-is elsewhere).
+    static std::filesystem::path toPath(const std::string& str);
 
     static std::wstring widen(const char* str);
     static inline auto widen(const std::string& str) {

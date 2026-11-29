@@ -84,6 +84,8 @@ class $modify(FMODAudioEngine) {
 
         if (path != "playSound_01.ogg" || !Global::get().renderer.recordingAudio)
             return FMODAudioEngine::playEffect(path, speed, p2, volume);
+
+        return 0;
     }
 
 };
@@ -146,7 +148,7 @@ class $modify(CCScheduler) {
 bool Renderer::shouldUseAPI() {
     #ifdef GEODE_IS_WINDOWS
 
-    bool foundApi = Loader::get()->isModLoaded("eclipse.ffmpeg-api");
+    bool foundApi = XDBOT_HAS_FFMPEG_API && Loader::get()->isModLoaded("eclipse.ffmpeg-api");
     std::filesystem::path ffmpegPath = Mod::get()->getSettingValue<std::filesystem::path>("ffmpeg_path");
     bool foundExe = std::filesystem::exists(ffmpegPath) && ffmpegPath.filename().string() == "ffmpeg.exe";
 
@@ -167,7 +169,7 @@ bool Renderer::toggle() {
         return false;
     }
 
-    bool foundApi = Loader::get()->isModLoaded("eclipse.ffmpeg-api");
+    bool foundApi = XDBOT_HAS_FFMPEG_API && Loader::get()->isModLoaded("eclipse.ffmpeg-api");
     std::filesystem::path ffmpegPath = Mod::get()->getSettingValue<std::filesystem::path>("ffmpeg_path");
     bool foundExe = std::filesystem::exists(ffmpegPath) && ffmpegPath.filename().string() == "ffmpeg.exe";
 
@@ -772,8 +774,8 @@ void Renderer::startAudio(PlayLayer* pl) {
     if (dontRecordAudio) return;
 
     if (pl->m_levelEndAnimationStarted && endLevelLayer != nullptr) {
-        CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, true, false);
-        CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, false, false);
+        CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, true, false, 0);
+        CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, false, false, 0);
     }
     else if (!pl->m_levelEndAnimationStarted) {
 

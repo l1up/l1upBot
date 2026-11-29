@@ -49,7 +49,7 @@ class $modify(CheckpointObject) {
       p1Data,
       p2Data,
       #ifdef GEODE_IS_WINDOWS
-      *(uintptr_t*)((char*)geode::base::get() + seedAddr),
+      static_cast<uintptr_t>(GameToolbox::getfast_srand()),
       #else
       0,
       #endif
@@ -121,7 +121,7 @@ class $modify(PlayLayer) {
 
     if (g.seedEnabled) {
       uintptr_t seed = g.checkpoints[cp].seed;
-      *(uintptr_t*)((char*)geode::base::get() + seedAddr) = seed;
+      GameToolbox::fast_srand(seed);
     }
 
     #endif

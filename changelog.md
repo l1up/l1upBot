@@ -1,3 +1,10 @@
+# Unreleased
+
+* Ported to Geometry Dash 2.2081 and Geode 5.11.2.
+* Keybinds now use Geode's built-in keybind settings (old Custom Keybinds binds migrate automatically).
+* Fixed seed control on Windows reading/writing a stale 2.2074 memory address.
+* FFmpeg API is now an optional dependency (v2.0.0+).
+
 # v2.4.1
 
 * Added Auto Clicker keybind.

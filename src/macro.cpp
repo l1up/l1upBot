@@ -167,12 +167,14 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
     g.macro.description = desc;
     g.macro.duration = g.macro.inputs.back().frame / g.macro.framerate;
 
+#ifdef GEODE_IS_WINDOWS
     std::wstring widePath = Utils::widen(path);
 
     if (widePath == L"Widen Error")
         return 30;
+#endif
 
-    std::ofstream f(widePath, std::ios::binary);
+    std::ofstream f(Utils::toPath(path), std::ios::binary);
 
     if (!f)
         f.open(path, std::ios::binary);
@@ -216,7 +218,7 @@ Macro Macro::XDtoGDR(std::filesystem::path path) {
     newMacro.description = "N/A";
     newMacro.gameVersion = GEODE_GD_VERSION;
 
-    std::ifstream file(Utils::widen(path.string()));
+    std::ifstream file(path);
     std::string line;
 
     if (!file.is_open()) {

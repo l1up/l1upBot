@@ -1,37 +1,102 @@
 {
-	"geode": "4.4.0",
+	"geode": "5.11.2",
 	"gd": {
-		"win": "2.2074",
-		"android": "2.2074"
+		"win": "2.2081",
+		"android": "2.2081"
 	},
 	"version": "2.4.1",
 	"id": "zilko.xdbot",
 	"name": "xdBot",
 	"developer": "Zilko",
 	"description": "Best Free Bot fr",
-	"dependencies": [
-		{
-			"id": "geode.custom-keybinds",
-			"version": ">=v1.10.0",
-			"importance": "required",
-			"platforms": ["win"]
+	"dependencies": {
+		"eclipse.ffmpeg-api": {
+			"version": ">=2.0.0",
+			"required": false
 		}
-	],
+	},
 	"settings": {
 		"button-setting": {
 			"type": "custom:button",
 			"name": "Open Menu"
 		},
+		"open_menu": {
+			"type": "keybind",
+			"name": "Open Menu",
+			"description": "Opens the xdBot menu.",
+			"default": "Alt+F",
+			"migrate-from": "zilko.xdbot/open_menu"
+		},
+		"toggle_recording": {
+			"type": "keybind",
+			"name": "Record Macro",
+			"description": "Toggles recording.",
+			"default": "Alt+G",
+			"migrate-from": "zilko.xdbot/toggle_recording"
+		},
+		"toggle_playing": {
+			"type": "keybind",
+			"name": "Play Macro",
+			"description": "Toggles playing.",
+			"default": "Alt+H",
+			"migrate-from": "zilko.xdbot/toggle_playing"
+		},
+		"toggle_speedhack": {
+			"type": "keybind",
+			"name": "Speedhack",
+			"description": "Toggles speedhack.",
+			"default": "Alt+S",
+			"migrate-from": "zilko.xdbot/toggle_speedhack"
+		},
+		"toggle_noclip": {
+			"type": "keybind",
+			"name": "NoClip",
+			"description": "Toggles NoClip.",
+			"default": "Alt+N",
+			"migrate-from": "zilko.xdbot/toggle_noclip"
+		},
+		"toggle_frame_stepper": {
+			"type": "keybind",
+			"name": "Toggle Frame Stepper",
+			"description": "Toggles the frame stepper.",
+			"default": "Alt+C",
+			"migrate-from": "zilko.xdbot/toggle_frame_stepper"
+		},
+		"step_frame": {
+			"type": "keybind",
+			"name": "Advance Frame",
+			"description": "Advances one frame if the frame stepper is on. Hold to keep advancing.",
+			"default": "V",
+			"migrate-from": "zilko.xdbot/step_frame"
+		},
+		"show_trajectory": {
+			"type": "keybind",
+			"name": "Show Trajectory",
+			"description": "Toggles Show Trajectory.",
+			"default": "Alt+T",
+			"migrate-from": "zilko.xdbot/show_trajectory"
+		},
+		"toggle_render": {
+			"type": "keybind",
+			"name": "Render",
+			"description": "Toggles rendering.",
+			"default": "Alt+P",
+			"migrate-from": "zilko.xdbot/toggle_render"
+		},
 		"macro_accuracy": {
 			"type": "string",
 			"name": "Accuracy",
 			"default": "Frame Fixes",
-			"one-of": ["Vanilla", "Input Fixes", "Frame Fixes"]
+			"one-of": [
+				"Vanilla",
+				"Input Fixes",
+				"Frame Fixes"
+			]
 		},
 		"frame_offset": {
 			"name": "Frame Offset",
 			"description": "Adds a frame offset when recording or playing macros",
-			"type": "int", 
+			"type": "int",
 			"default": 0,
 			"min": -8,
 			"max": 8
@@ -40,14 +105,16 @@
 			"name": "Button at Endscreen",
 			"description": "Shows the menu button at the endscreen.",
 			"type": "bool",
-			"default": false 
+			"default": false
 		},
 		"ffmpeg_path": {
 			"name": "ffmpeg.exe Path",
 			"description": "The path for ffmpeg.exe, needed to use render.",
 			"type": "file",
 			"default": "",
-			"platforms": ["win"]
+			"platforms": [
+				"win"
+			]
 		},
 		"macros_folder": {
 			"name": "Macro Save Location",
@@ -65,30 +132,27 @@
 			"default": "{gd_dir}/renders"
 		},
 		"background_color": {
-            "name": "Menu background color",
-            "type": "color",
-            "default": "#334499"
-        },
+			"name": "Menu background color",
+			"type": "color",
+			"default": "#334499"
+		},
 		"editor_keybinds": {
 			"name": "Keybinds on editor",
 			"description": "Enables keybinds while on the level editor.",
 			"type": "bool",
-			"default": false,
-			"platforms": ["win"]
+			"default": false
 		},
 		"disable_keybinds": {
 			"name": "Disable keybinds",
 			"description": "Disables all keybinds.",
 			"type": "bool",
-			"default": false,
-			"platforms": ["win"]
+			"default": false
 		},
 		"recording_only_keybinds": {
 			"name": "Keybinds only while recording",
 			"description": "Keybinds only work while recording a macro.",
 			"type": "bool",
-			"default": false,
-			"platforms": ["win"]
+			"default": false
 		},
 		"level_settings_button": {
 			"name": "Show Button At Settings",
@@ -129,20 +193,26 @@
 		}
 	},
 	"resources": {
-        "sprites": [
-            "resources/GJ_commentSide2_001_White.png",
-            "resources/GJ_commentTop2_001_White.png"
-        ],
+		"sprites": [
+			"resources/GJ_commentSide2_001_White.png",
+			"resources/GJ_commentTop2_001_White.png"
+		],
 		"files": [
-            "resources/default_hold_click.mp3",
-            "resources/default_release_click.mp3",
+			"resources/default_hold_click.mp3",
+			"resources/default_release_click.mp3",
 			"resources/default_hold_left.mp3",
-            "resources/default_release_left.mp3",
-            "resources/default_hold_right.mp3",
-            "resources/default_release_right.mp3"
-        ]
-    },
-	"links": { "source": "https://github.com/ZiLko/xdBot", "community": "https://discord.gg/w6yvdzVzBd" },
-	"tags": ["gameplay", "utility", "cheat"]
-
+			"resources/default_release_left.mp3",
+			"resources/default_hold_right.mp3",
+			"resources/default_release_right.mp3"
+		]
+	},
+	"links": {
+		"source": "https://github.com/ZiLko/xdBot",
+		"community": "https://discord.gg/w6yvdzVzBd"
+	},
+	"tags": [
+		"gameplay",
+		"utility",
+		"cheat"
+	]
 }

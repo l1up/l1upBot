@@ -4,7 +4,6 @@
 #include <Geode/modify/CCTextInputNode.hpp>
 
 #ifdef GEODE_IS_WINDOWS
-#include <geode.custom-keybinds/include/Keybinds.hpp>
 #endif
 
 #include <random>
@@ -186,23 +185,28 @@ int Global::getCurrentFrame(bool editor) {
 }
 
 void Global::updateKeybinds() {
-#ifdef GEODE_IS_WINDOWS
+  // Geode v5 replaced Custom Keybinds, and GD's own player controls are no
+  // longer rebindable through it, so the vanilla 2.2081 keys are tracked here.
+  // Order: jump/left/right for P1, then jump/left/right for P2.
+  static const std::vector<enumKeyCodes> gdKeys[6] = {
+    { enumKeyCodes::KEY_Space, enumKeyCodes::KEY_W },
+    { enumKeyCodes::KEY_A },
+    { enumKeyCodes::KEY_D },
+    { enumKeyCodes::KEY_Up },
+    { enumKeyCodes::KEY_Left },
+    { enumKeyCodes::KEY_Right }
+  };
 
   auto& g = Global::get();
+  g.allKeybinds.clear();
+
   for (size_t i = 0; i < 6; i++) {
-    auto keys = keybinds::BindManager::get()->getBindsFor(buttonIDs[i]);
-    std::vector<int> keysInts = {};
-
-    for (size_t j = 0; j < keys.size(); j++) {
-      keysInts.push_back(keys[j]->getHash());
-      g.allKeybinds.insert(keys[j]->getHash());
-    }
-
     g.keybinds[i].clear();
-    for (int k = 0; k < keysInts.size(); k++)
-      g.keybinds[i].push_back(keysInts[k]);
+    for (auto key : gdKeys[i]) {
+      g.keybinds[i].push_back(static_cast<int>(key));
+      g.allKeybinds.insert(static_cast<int>(key));
+    }
   }
-#endif
 }
 
 void Global::updateSeed(bool isRestart) {
@@ -229,18 +233,14 @@ void Global::updateSeed(bool isRestart) {
       finalSeed = distribution(generator);
     }
 
-#ifdef GEODE_IS_WINDOWS
-    *(uintptr_t*)((char*)geode::base::get() + seedAddr) = finalSeed;
-#else
     GameToolbox::fast_srand(finalSeed);
-#endif
 
     g.safeMode = true;
   }
 
   if (isRestart && g.state == state::recording) {
 #ifdef GEODE_IS_WINDOWS
-    g.macro.seed = *(uintptr_t*)((char*)geode::base::get() + seedAddr);
+    g.macro.seed = GameToolbox::getfast_srand();
 #else
     g.macro.seed = 0;
 #endif
@@ -335,8 +335,7 @@ void Global::frameStepperOff() {
 
 PauseLayer* Global::getPauseLayer() {
   CCArray* children = CCDirector::sharedDirector()->getRunningScene()->getChildren();
-  CCObject* child;
-  CCARRAY_FOREACH(children, child) {
+  for (auto child : CCArrayExt<CCObject*>(children)) {
     if (PauseLayer* pauseLayer = typeinfo_cast<PauseLayer*>(child))
       return pauseLayer;
   }
