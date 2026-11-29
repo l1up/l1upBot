@@ -5,15 +5,18 @@
 		"android": "2.2081"
 	},
 	"version": "2.4.1",
-	"id": "zilko.xdbot",
-	"name": "xdBot",
-	"developer": "Zilko",
+	"id": "l1up.l1upbot",
+	"name": "l1upBot",
+	"developer": "l1up",
 	"description": "Best Free Bot fr",
 	"dependencies": {
 		"eclipse.ffmpeg-api": {
 			"version": ">=2.0.0",
 			"required": false
 		}
+	},
+	"incompatibilities": {
+		"zilko.xdbot": ">=1.0.0",
 	},
 	"settings": {
 		"button-setting": {
