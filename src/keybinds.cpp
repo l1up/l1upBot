@@ -2,7 +2,6 @@
 #include "includes.hpp"
 #include "ui/record_layer.hpp"
 #include "ui/game_ui.hpp"
-#include "ui/clickbot_layer.hpp"
 #include "ui/macro_editor.hpp"
 #include "ui/render_settings_layer.hpp"
 #include "hacks/layout_mode.hpp"
@@ -15,8 +14,7 @@
 
 const std::vector<std::string> keybindIDs = {
     "open_menu", "toggle_recording", "toggle_playing",
-    "toggle_speedhack", "toggle_frame_stepper", "step_frame",
-    "toggle_render", "toggle_noclip", "show_trajectory"
+    "toggle_render", "show_trajectory"
 };
 
 class $modify(CCKeyboardDispatcher) {
@@ -78,15 +76,6 @@ static void onKeybind(std::string_view id, bool down) {
   if (id == "toggle_playing")
     Macro::togglePlaying();
 
-  if (id == "toggle_frame_stepper" && PlayLayer::get())
-    Global::toggleFrameStepper();
-
-  if (id == "step_frame")
-    Global::frameStep();
-
-  if (id == "toggle_speedhack")
-    Global::toggleSpeedhack();
-
   if (id == "show_trajectory") {
     g.mod->setSavedValue("macro_show_trajectory", !g.mod->getSavedValue<bool>("macro_show_trajectory"));
 
@@ -112,23 +101,12 @@ static void onKeybind(std::string_view id, bool down) {
 
   }
 
-  if (id == "toggle_noclip") {
-    g.mod->setSavedValue("macro_noclip", !g.mod->getSavedValue<bool>("macro_noclip"));
-
-    if (g.layer) {
-      if (static_cast<RecordLayer*>(g.layer)->noclipToggle)
-        static_cast<RecordLayer*>(g.layer)->noclipToggle->toggle(g.mod->getSavedValue<bool>("macro_noclip"));
-    }
-  }
-
 }
 
 $execute {
   for (auto const& id : keybindIDs) {
     listenForKeybindSettingPresses(id, [id](Keybind const&, bool down, bool repeat, double) {
-      // Only frame stepping auto-repeats while the key is held, like it did
-      // with Custom Keybinds' repeat options.
-      if (repeat && id != "step_frame") return;
+      if (repeat) return;
       onKeybind(id, down);
     });
   }

@@ -12,10 +12,7 @@ enum InputType {
 	None,
 	Settings,
 	Autosave,
-	Speedhack,
-	Seed,
-	Respawn,
-	Tps
+	Seed
 };
 
 struct RecordSetting {
@@ -35,19 +32,15 @@ class RecordLayer : public geode::Popup, public TextInputDelegate {
 public:
 	CCMenuItemToggler* recording = nullptr;
 	CCMenuItemToggler* playing = nullptr;
-	CCMenuItemToggler* speedhackToggle = nullptr;
 	CCMenuItemToggler* trajectoryToggle = nullptr;
-	CCMenuItemToggler* noclipToggle = nullptr;
-	CCMenuItemToggler* frameStepperToggle = nullptr;
 	CCMenuItemToggler* renderToggle = nullptr;
-	CCMenuItemToggler* tpsToggle = nullptr;
 
 	CCLabelBMFont* actionsLabel = nullptr;
+	CCLabelBMFont* tpsLabel = nullptr;
 	CCLabelBMFont* fpsLabel = nullptr;
 	CCLabelBMFont* warningLabel = nullptr;
 
 	CCSprite* warningSprite = nullptr;
-	CCScale9Sprite* tpsBg = nullptr;
 
 	CCMenuItemSpriteExtra* FPSLeft = nullptr;
 	CCMenuItemSpriteExtra* FPSRight = nullptr;
@@ -58,9 +51,6 @@ public:
 	CCTextInputNode* fpsInput = nullptr;
 	CCTextInputNode* codecInput = nullptr;
 	CCTextInputNode* seedInput = nullptr;
-	CCTextInputNode* speedhackInput = nullptr;
-	CCTextInputNode* respawnInput = nullptr;
-	CCTextInputNode* tpsInput = nullptr;
 
 	std::vector<CCNode*> nodes;
 	std::vector<CCSprite*> dots;
@@ -82,15 +72,11 @@ protected:
 
 public:
 
-	static std::string getTPSString();
-	
 	STATIC_CREATE(RecordLayer, 455, 271)
 	
 	virtual void onClose(cocos2d::CCObject*) override;
 
 	void textChanged(CCTextInputNode* node) override;
-
-	void checkSpeedhack();
 
 	static RecordLayer* openMenu(bool instant = false);
 

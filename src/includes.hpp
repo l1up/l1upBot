@@ -47,6 +47,7 @@ public:
 
     static bool hasIncompatibleMods();
 
+    // Tick rate the game is currently running at (auto-detected, see hacks/tps_detect.cpp).
     static float getTPS();
 
     static int getCurrentFrame(bool editor = false);
@@ -54,18 +55,6 @@ public:
     static void updateKeybinds();
 
     static void updateSeed(bool isRestart = false);
-
-    static void updatePitch(float value);
-
-    static void toggleSpeedhack();
-
-    static void frameStep();
-
-    static void toggleFrameStepper();
-
-    static void frameStepperOn();
-
-    static void frameStepperOff();
 
     static PauseLayer* getPauseLayer();
 
@@ -85,12 +74,6 @@ public:
     std::chrono::time_point<std::chrono::steady_clock> lastAutoSaveMS = std::chrono::steady_clock::now();
     int currentSession = 0;
 
-    bool stepFrame = false;
-    bool stepFrameDraw = false;
-    int stepFrameDrawMultiple = 0;
-    int stepFrameParticle = 0;
-    int frameStepperMusicTime = 0;
-
     bool cancelCheckpoint = false;
     bool ignoreRecordAction = false;
     bool restart = false;
@@ -98,27 +81,17 @@ public:
     bool creatingTrajectory = false;
     bool firstAttempt = false;
 
-    bool disableShaders = false;
     bool safeMode = false;
     bool layoutMode = false;
     bool showTrajectory = false;
     bool coinFinder = false;
-    bool frameStepper = false;
-    bool speedhackEnabled = false;
-    bool speedhackAudio = false;
     bool seedEnabled = false;
-    bool clickbotEnabled = false;
-    bool clickbotOnlyPlaying = false;
-    bool clickbotOnlyHolding = false;
     bool frameLabel = false;
     bool trajectoryBothSides = false;
     bool p2mirror = false;
     bool lockDelta = false;
     bool stopPlaying = false;
-    bool tpsEnabled = false;
-    float tps = 240.f;
-    bool previousTpsEnabled = false;
-    float previousTps = 0.f;
+    float tps = 240.f; // detected, never set by the bot
     bool autoclicker = false;
     bool autoclickerP1 = false;
     bool autoclickerP2 = false;
@@ -152,7 +125,5 @@ public:
     bool inputFixes = false;
 
     int currentPage = 0;
-    float currentPitch = 1.f;
     uintptr_t latestSeed = 0;
-    float leftOver = 0.f;
 };

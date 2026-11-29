@@ -33,7 +33,6 @@ struct IncompatibleMod {
 const std::vector<IncompatibleMod> incompatibleMods {
   { "syzzi.click_between_frames", true, { {"soft-toggle", false, true }, { "actual-delta", true } } },
   { "alphalaneous.click_after_frames", true, { { "soft-toggle", false, true } } },
-  { "thesillydoggo.qolmod", true, { { "tps-bypass_enabled", true, false, true } } },
   // { "zmx.cbf-lite", false, {  } }
 };
 
@@ -41,59 +40,8 @@ bool Global::hasIncompatibleMods() {
   std::vector<std::string> modsToDisable;
   std::vector<std::string> settingsToDisable;
 
-  if (Mod* mod = Loader::get()->getLoadedMod("firee.prism")) {
-    auto json = mod->getSavedValue<matjson::Value>("values");
-    for (const auto& obj : json.asArray().unwrap()) {
-
-      if (obj["name"].asString().unwrapOrDefault() != "TPS Bypass") continue;
-
-      if (obj["value"].asInt().unwrapOrDefault() != 240)
-        settingsToDisable.push_back("<cr>TPS Bypass (Prism Menu)</c>");
-
-      break;
-
-    }
-  }
-
-  #ifdef GEODE_IS_WINDOWS
-
-  if (Mod* mod = Loader::get()->getLoadedMod("tobyadd.gdh")) {
-    std::filesystem::path configPath = mod->getSaveDir() / "config.json";
-	  using namespace nlohmann;
-
-    if (std::filesystem::exists(configPath)) {
-      std::ifstream jsonFile(configPath);
-      if (jsonFile.is_open()) {
-        json jsonData;
-        jsonFile >> jsonData;
-        if (jsonData.contains("tps_enabled")) {
-          if (jsonData["tps_enabled"])
-            settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
-        }
-      }
-    }
-  }
-
-  #else
-
-  if (Mod* mod = Loader::get()->getLoadedMod("tobyadd.gdh_mobile")) {
-    std::filesystem::path configPath = mod->getSaveDir() / "config.json";
-	  using namespace nlohmann;
-    
-    if (std::filesystem::exists(configPath)) {
-      std::ifstream jsonFile(configPath);
-      if (jsonFile.is_open()) {
-        json jsonData;
-        jsonFile >> jsonData;
-        if (jsonData.contains("fps_value")) {
-          if (jsonData["fps_value"] != 240)
-            settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
-        }
-      }
-    }
-  }
-
-  #endif
+  // Mod menu TPS bypasses (Prism, GDH, QOLMod, ...) are fine now: the bot
+  // detects the tick rate instead of fighting over it.
 
   for (IncompatibleMod incompatMod : incompatibleMods) {
     Mod* mod = Loader::get()->getLoadedMod(incompatMod.ID);
@@ -145,7 +93,6 @@ bool Global::hasIncompatibleMods() {
   if (ret) {
     Global::get().state = state::none;
     Interface::updateLabels();
-    Interface::updateButtons();
   }
 
   return ret;
@@ -153,7 +100,7 @@ bool Global::hasIncompatibleMods() {
 
 float Global::getTPS() {
   auto& g = Global::get();
-  return g.tpsEnabled ? g.tps : 240.f;
+  return g.tps > 0.f ? g.tps : 240.f;
 }
 
 int Global::getCurrentFrame(bool editor) {
@@ -248,91 +195,6 @@ void Global::updateSeed(bool isRestart) {
 
 }
 
-void Global::updatePitch(float value) {
-  auto& g = Global::get();
-  if (!g.speedhackAudio) {
-    if (g.currentPitch != 1.f) value = 1.f;
-    else return;
-  }
-
-  FMODAudioEngine* fmod = FMODAudioEngine::sharedEngine();
-  FMOD::ChannelGroup* channel = nullptr;
-  fmod->m_system->getMasterChannelGroup(&channel);
-
-  if (channel) {
-    channel->setPitch(value);
-    g.currentPitch = value;
-  }
-}
-
-void Global::frameStep() {
-  auto& g = Global::get();
-  if (!PlayLayer::get() || !g.frameStepper) return;
-
-  g.stepFrame = true;
-  g.stepFrameDraw = true;
-  g.stepFrameParticle = 4;
-}
-
-void Global::toggleSpeedhack() {
-  auto& g = Global::get();
-  g.mod->setSavedValue("macro_speedhack_enabled", !g.mod->getSavedValue<bool>("macro_speedhack_enabled"));
-  g.speedhackEnabled = g.mod->getSavedValue<bool>("macro_speedhack_enabled");
-
-  if (g.layer) {
-    if (static_cast<RecordLayer*>(g.layer)->speedhackToggle)
-      static_cast<RecordLayer*>(g.layer)->speedhackToggle->toggle(g.mod->getSavedValue<bool>("macro_speedhack_enabled"));
-  }
-
-  if (!g.mod->getSavedValue<bool>("macro_speedhack_enabled"))
-    Global::updatePitch(1.f);
-}
-
-void Global::toggleFrameStepper() {
-  if (Global::get().frameStepper)
-    Global::frameStepperOff();
-  else
-    Global::frameStepperOn();
-}
-
-void Global::frameStepperOn() {
-  auto& g = Global::get();
-
-  g.mod->setSavedValue("macro_frame_stepper", true);
-  g.frameStepper = true;
-
-  if (g.layer) {
-    if (static_cast<RecordLayer*>(g.layer)->frameStepperToggle)
-      static_cast<RecordLayer*>(g.layer)->frameStepperToggle->toggle(true);
-  }
-
-  if (PlayLayer::get())
-    g.frameStepperMusicTime = FMODAudioEngine::sharedEngine()->getMusicTimeMS(0);
-
-  Interface::updateButtons();
-}
-
-void Global::frameStepperOff() {
-  auto& g = Global::get();
-
-  g.mod->setSavedValue("macro_frame_stepper", false);
-  g.stepFrame = false;
-  g.stepFrameParticle = false;
-  g.frameStepper = false;
-
-  if (PlayLayer::get() && g.frameStepperMusicTime != 0) {
-    FMODAudioEngine::sharedEngine()->setMusicTimeMS(g.frameStepperMusicTime, true, 0);
-    g.frameStepperMusicTime = 0;
-  }
-
-  if (g.layer) {
-    if (static_cast<RecordLayer*>(g.layer)->frameStepperToggle)
-      static_cast<RecordLayer*>(g.layer)->frameStepperToggle->toggle(false);
-  }
-
-  Interface::updateButtons();
-}
-
 PauseLayer* Global::getPauseLayer() {
   CCArray* children = CCDirector::sharedDirector()->getRunningScene()->getChildren();
   for (auto child : CCArrayExt<CCObject*>(children)) {
@@ -378,8 +240,6 @@ $execute{
     g.mod->setSavedValue("render_fade_out_video", std::to_string(2));
 
     g.mod->setSavedValue("macro_auto_stop_playing", false);
-    g.mod->setSavedValue("macro_tps", 240.f);
-    g.mod->setSavedValue("macro_tps_enabled", false);
 
     g.mod->setSavedValue("autoclicker_hold_for", 5);
     g.mod->setSavedValue("autoclicker_release_for", 5);
@@ -399,12 +259,9 @@ $execute{
     g.mod->setSavedValue("render_file_extension", std::string(".mp4"));
     g.mod->setSavedValue("render_sfx_volume", 1.f);
     g.mod->setSavedValue("render_music_volume", 1.f);
-    g.mod->setSavedValue("respawn_time", 0.5f);
     g.mod->setSavedValue("render_seconds_after", std::to_string(2));
     g.mod->setSavedValue("render_record_audio", true);
     g.mod->setSavedValue("render_args", std::string("-pix_fmt yuv420p"));
-    g.mod->setSavedValue("macro_noclip_p1", true);
-    g.mod->setSavedValue("macro_noclip_p2", true);
 
     g.mod->setSavedValue("render_width2", std::to_string(1920));
     g.mod->setSavedValue("render_height", std::to_string(1080));
@@ -421,12 +278,10 @@ $execute{
     g.mod->setSavedValue("render_hide_labels", true);
 
     g.mod->setSavedValue("macro_seed", std::to_string(1));
-    g.mod->setSavedValue("macro_speedhack", std::string("0.5"));
     g.mod->setSavedValue("macro_fps", 3);
 
     g.mod->setSavedValue("macro_ignore_inputs", true);
     g.mod->setSavedValue("macro_auto_safe_mode", true);
-    g.mod->setSavedValue("macro_speedhack_audio", true);
     g.mod->setSavedValue("macro_show_frame_label", false);
     g.mod->setSavedValue("macro_hide_playing_label", true);
 
@@ -442,18 +297,13 @@ $execute{
 
   g.showTrajectory = g.mod->getSavedValue<bool>("macro_show_trajectory");
   g.coinFinder = g.mod->getSavedValue<bool>("macro_coin_finder");
-  g.frameStepper = g.mod->getSavedValue<bool>("macro_frame_stepper");
   g.seedEnabled = g.mod->getSavedValue<bool>("macro_seed_enabled");
   g.frameLabel = g.mod->getSavedValue<bool>("macro_show_frame_label");
-  g.speedhackAudio = g.mod->getSavedValue<bool>("macro_speedhack_audio");
   g.trajectoryBothSides = g.mod->getSavedValue<bool>("macro_trajectory_both_sides");
   g.p2mirror = g.mod->getSavedValue<bool>("p2_input_mirror");
-  g.tpsEnabled = g.mod->getSavedValue<bool>("macro_tps_enabled");
-  g.tps = g.mod->getSavedValue<double>("macro_tps");
   g.autoclicker = g.mod->getSavedValue<bool>("autoclicker_enabled");
   g.autoclickerP1 = g.mod->getSavedValue<bool>("autoclicker_p1");
   g.autoclickerP2 = g.mod->getSavedValue<bool>("autoclicker_p2");
-  g.disableShaders = g.mod->getSavedValue<bool>("disableShaders");
   g.autosaveIntervalEnabled = g.mod->getSavedValue<bool>("autosave_interval_enabled");
   g.autosaveEnabled = g.mod->getSavedValue<bool>("macro_auto_save");
 
@@ -465,9 +315,6 @@ $execute{
 
   g.autosaveInterval = (geode::utils::numFromString<float>(g.mod->getSavedValue<std::string>("autosave_interval")).unwrapOr(0.f) * 60);
   
-  g.speedhackEnabled = false;
-  g.mod->setSavedValue("macro_speedhack_enabled", false);
-
   g.frameOffset = g.mod->getSettingValue<int64_t>("frame_offset");
   g.frameFixesLimit = g.mod->getSettingValue<int64_t>("frame_fixes_limit");
   g.lockDelta = g.mod->getSettingValue<bool>("lock_delta");

@@ -7,9 +7,8 @@
 class $modify(GJBaseGameLayer) {
 
   void toggleFlipped(bool p0, bool p1) {
-    if (Mod::get()->getSavedValue<bool>("no_mirror_portal"))
-      p0 = false;
-    if (Global::get().state == state::recording || Mod::get()->getSavedValue<bool>("instant_mirror_portal"))
+    // Instant flip while recording keeps the mirror transition out of the macro's timing.
+    if (Global::get().state == state::recording)
       p1 = true;
 
     GJBaseGameLayer::toggleFlipped(p0, p1);

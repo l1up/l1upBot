@@ -44,34 +44,6 @@
 			"default": "Alt+H",
 			"migrate-from": "zilko.xdbot/toggle_playing"
 		},
-		"toggle_speedhack": {
-			"type": "keybind",
-			"name": "Speedhack",
-			"description": "Toggles speedhack.",
-			"default": "Alt+S",
-			"migrate-from": "zilko.xdbot/toggle_speedhack"
-		},
-		"toggle_noclip": {
-			"type": "keybind",
-			"name": "NoClip",
-			"description": "Toggles NoClip.",
-			"default": "Alt+N",
-			"migrate-from": "zilko.xdbot/toggle_noclip"
-		},
-		"toggle_frame_stepper": {
-			"type": "keybind",
-			"name": "Toggle Frame Stepper",
-			"description": "Toggles the frame stepper.",
-			"default": "Alt+C",
-			"migrate-from": "zilko.xdbot/toggle_frame_stepper"
-		},
-		"step_frame": {
-			"type": "keybind",
-			"name": "Advance Frame",
-			"description": "Advances one frame if the frame stepper is on. Hold to keep advancing.",
-			"default": "V",
-			"migrate-from": "zilko.xdbot/step_frame"
-		},
 		"show_trajectory": {
 			"type": "keybind",
 			"name": "Show Trajectory",
@@ -169,12 +141,6 @@
 			"type": "bool",
 			"default": true
 		},
-		"disable_speedhack": {
-			"name": "Auto Disable Speedhack",
-			"description": "Disables Speedhack when exiting a level.",
-			"type": "bool",
-			"default": true
-		},
 		"frame_fixes_limit": {
 			"name": "Frame Fixes Limit in FPS",
 			"description": "Limits how many frame fixes per second there will be.",
@@ -199,14 +165,6 @@
 		"sprites": [
 			"resources/GJ_commentSide2_001_White.png",
 			"resources/GJ_commentTop2_001_White.png"
-		],
-		"files": [
-			"resources/default_hold_click.mp3",
-			"resources/default_release_click.mp3",
-			"resources/default_hold_left.mp3",
-			"resources/default_release_left.mp3",
-			"resources/default_hold_right.mp3",
-			"resources/default_release_right.mp3"
 		]
 	},
 	"links": {

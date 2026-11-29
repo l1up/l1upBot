@@ -51,12 +51,6 @@ class $modify(PlayLayer) {
 
   }
 
-  void onQuit() {
-    if (Mod::get()->getSettingValue<bool>("disable_speedhack") && Global::get().speedhackEnabled)
-      Global::toggleSpeedhack();
-
-    PlayLayer::onQuit();
-  }
 
   void pauseGame(bool b1) {
     Global::updateKeybinds();
@@ -156,7 +150,7 @@ class $modify(PlayLayer) {
       g.macro.frameFixes.clear();
       g.checkpoints.clear();
 
-      g.macro.framerate = 240.f;
+      g.macro.framerate = Global::getTPS();
       if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
 
       PlayerData p1Data = PlayerPracticeFixes::saveData(m_player1);

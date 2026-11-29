@@ -13,7 +13,7 @@ void Macro::recordAction(int frame, int button, bool player2, bool hold) {
     if (g.macro.inputs.empty())
         Macro::updateInfo(pl);
 
-    if (g.tpsEnabled) g.macro.framerate = g.tps;
+    g.macro.framerate = Global::getTPS();
 
     if (Macro::flipControls())
       player2 = !player2;
@@ -117,23 +117,18 @@ void Macro::updateInfo(PlayLayer* pl) {
 void Macro::updateTPS() {
     auto& g = Global::get();
 
-    if (g.state != state::none && !g.macro.inputs.empty()) {
-        g.previousTpsEnabled = g.tpsEnabled;
-        g.previousTps = g.tps;
+    // Only checked once actually playing inside a level; the load note covers the menu.
+    if (g.state == state::playing && PlayLayer::get() && !g.macro.inputs.empty()) {
+        float macroTPS = g.macro.framerate > 0.f ? g.macro.framerate : 240.f;
 
-        g.tpsEnabled = g.macro.framerate != 240.f;
-        if (g.tpsEnabled) g.tps = g.macro.framerate;
-
-        g.mod->setSavedValue("macro_tps", g.tps);
-        g.mod->setSavedValue("macro_tps_enabled", g.tpsEnabled);
-        
-    }
-    else if (g.previousTps != 0.f) {
-        g.tpsEnabled = g.previousTpsEnabled;
-        g.tps = g.previousTps;
-        g.previousTps = 0.f;
-        g.mod->setSavedValue("macro_tps", g.tps);
-        g.mod->setSavedValue("macro_tps_enabled", g.tpsEnabled);
+        if (std::abs(macroTPS - Global::getTPS()) > 0.01f) {
+            std::string m = Utils::getSimplifiedString(fmt::format("{:.2f}", macroTPS));
+            std::string cur = Utils::getSimplifiedString(fmt::format("{:.2f}", Global::getTPS()));
+            Notification::create(
+                fmt::format("Macro is {} TPS but the game runs at {} TPS. Set your TPS bypass to {}.", m, cur, m),
+                NotificationIcon::Warning, 4.f
+            )->show();
+        }
     }
 
     if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
@@ -302,7 +297,6 @@ void Macro::resetState(bool cp) {
         g.checkpoints.clear();
 
     Interface::updateLabels();
-    Interface::updateButtons();
 
     Macro::resetVariables();
 }
@@ -335,28 +329,4 @@ void Macro::toggleRecording() {
         layer->toggleRecording(nullptr);
         layer->onClose(nullptr);
     }
-}
-
-bool Macro::shouldStep() {
-    auto& g = Global::get();
-
-    if (g.stepFrame) return true;
-    if (Global::getCurrentFrame() == 0) return true;
-
-    // if (g.ignoreFrame != -1) return true;
-    // if (g.ignoreJumpButton != -1) return true;
-
-    // if (g.delayedFrameReleaseMain[0] != -1) return true;
-    // if (g.delayedFrameReleaseMain[1] != -1) return true;
-
-    // if (g.delayedFrameInput[0] != -1) return true;
-    // if (g.delayedFrameInput[1] != -1) return true;
-
-    // for (int x = 0; x < 2; x++) {
-    //     for (int y = 0; y < 2; y++) {
-    //         if (g.delayedFrameRelease[x][y] != -1) return true;
-    //     }
-    // }
-
-    return false;
 }

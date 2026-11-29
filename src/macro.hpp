@@ -8,13 +8,6 @@ using namespace geode::prelude;
 
 #define DIF(a, b) (std::fabs((a) - (b)) > 0.001f)
 
-const std::vector<float> safeValues = {
-    1.0f / 240, 1.0f / 120, 1.0f / 80, 1.0f / 60, 1.0f / 48,
-    1.0f / 40, 1.0f / 30, 1.0f / 24, 1.0f / 20, 1.0f / 16,
-    1.0f / 15, 1.0f / 12, 1.0f / 10, 1.0f / 8, 1.0f / 6,
-    1.0f / 5, 1.0f / 4, 1.0f / 3, 1.0f / 2
-};
-
 enum state {
     none,
     recording,
@@ -57,6 +50,7 @@ public:
 
     static void updateInfo(PlayLayer* pl);
 
+    // Warns when a macro's TPS doesn't match the TPS the game is running at.
     static void updateTPS();
 
     static bool loadXDFile(std::filesystem::path path);
@@ -70,8 +64,6 @@ public:
     static void togglePlaying();
 
     static void toggleRecording();
-
-    static bool shouldStep();
 
     static bool flipControls();
 

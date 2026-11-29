@@ -709,6 +709,15 @@ void MacroCell::handleLoad() {
 
     g.macro.xdBotMacro = g.macro.botInfo.name == "xdBot";
 
+	// The bot no longer changes TPS itself, so tell the user what to set.
+	if (!g.macro.inputs.empty() && g.macro.framerate > 0.f && std::abs(g.macro.framerate - 240.f) > 0.01f) {
+		std::string tps = Utils::getSimplifiedString(fmt::format("{:.2f}", g.macro.framerate));
+		Notification::create(
+			fmt::format("This macro uses {} TPS. Set your mod menu's TPS bypass to {}.", tps, tps),
+			NotificationIcon::Info, 4.f
+		)->show();
+	}
+
 	static_cast<FLAlertLayer*>(loadLayer)->keyBackClicked();
 
 	RecordLayer* newLayer = nullptr;

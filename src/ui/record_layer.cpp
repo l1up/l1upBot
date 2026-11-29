@@ -2,8 +2,6 @@
 #include "macro_editor.hpp"
 #include "game_ui.hpp"
 #include "render_presets_layer.hpp"
-#include "clickbot_layer.hpp"
-#include "noclip_settings_layer.hpp"
 #include "autoclicker_settings_layer.hpp"
 #include "trajectory_settings_layer.hpp"
 #include "mirror_settings_layer.hpp"
@@ -15,52 +13,31 @@
 
 const std::vector<std::vector<RecordSetting>> settings {
 	{
-		{ "TPS Bypass:", "macro_tps_enabled", InputType::Tps, 0.4f },
-		{ "Speedhack:", "macro_speedhack_enabled", InputType::Speedhack, 0.4f },
 		{ "Seed:", "macro_seed_enabled", InputType::Seed, 0.4f },
-		{ "Enable Noclip:", "macro_noclip", InputType::Settings, 0.325f, menu_selector(NoclipSettingsLayer::open) },
 		{ "Show Trajectory:", "macro_show_trajectory", InputType::Settings, 0.325f, menu_selector(TrajectorySettingsLayer::open)  },
-		{ "Enable Frame Stepper:", "macro_frame_stepper", InputType::None },
-	},
-	{
-		{ "Instant respawn:", "macro_instant_respawn", InputType::None },
-		{ "No death effect:", "macro_no_death_effect", InputType::None },
-		{ "No respawn flash:", "macro_no_respawn_flash", InputType::None },
 		{ "Enable Coin Finder:", "macro_coin_finder", InputType::None },
 		{ "Enable Layout Mode:", "macro_layout_mode", InputType::None },
-		{ "Auto Safe Mode:", "macro_auto_safe_mode", InputType::None }
+		{ "Auto Safe Mode:", "macro_auto_safe_mode", InputType::None },
+		{ "Always Practice Fixes:", "macro_always_practice_fixes", InputType::None }
 	},
 	{
 	#ifdef GEODE_IS_WINDOWS
 		{ "Force cursor on open:", "menu_show_cursor", InputType::None },
 		{ "Button on pause menu:", "menu_show_button", InputType::None },
 		{ "Pause on open:", "menu_pause_on_open", InputType::None },
-	#else
-		{ "Always show buttons:", "macro_always_show_buttons", InputType::None },
-		{ "Hide speedhack button:", "macro_hide_speedhack", InputType::None },
-		{ "Hide Frame Stepper button:", "macro_hide_stepper", InputType::None, 0.3f },
 	#endif
 		{ "Hide labels on render:", "render_hide_labels", InputType::None },
 		{ "Hide playing label:", "macro_hide_playing_label", InputType::None },
 		{ "Hide recording label:", "macro_hide_recording_label", InputType::None }
 	},
 	{
-		{ "Enable Clickbot:", "clickbot_enabled", InputType::Settings, 0.325f, menu_selector(ClickbotLayer::open)},
 		{ "Enable Autoclicker:", "autoclicker_enabled", InputType::Settings, 0.3f, menu_selector(AutoclickerLayer::open) },
-		{ "Always Practice Fixes:", "macro_always_practice_fixes", InputType::None },
+		{ "Input Mirror:", "p2_input_mirror", InputType::Settings, 0.325f, menu_selector(MirrorSettingsLayer::open) },
 		{ "Ignore inputs:", "macro_ignore_inputs", InputType::None },
 		{ "Show Frame Label:", "macro_show_frame_label", InputType::None },
-		{ "Speedhack Audio:", "macro_speedhack_audio", InputType::None }
-		// { "Auto Stop Playing:", "macro_auto_stop_playing", InputType::None }
-	},
-    {
-		{ "Respawn Time:", "respawn_time_enabled", InputType::Respawn },
-		{ "Input Mirror:", "p2_input_mirror", InputType::Settings, 0.325f, menu_selector(MirrorSettingsLayer::open) },
-		{ "Disable Shaders:", "disable_shaders", InputType::None },
-		{ "Instant Mirror Portal:", "instant_mirror_portal", InputType::None },
-		{ "No Mirror Portal:", "no_mirror_portal", InputType::None },
 		{ "Enable Auto Saving:", "macro_auto_save", InputType::Autosave }
-    }
+		// { "Auto Stop Playing:", "macro_auto_stop_playing", InputType::None }
+	}
 };
 
 class $modify(PauseLayer) {
@@ -155,7 +132,7 @@ RecordLayer* RecordLayer::openMenu(bool instant) {
 
     RecordLayer* layer = create();
     layer->cursorWasHidden = cursor;
-    layer->m_noElasticity = instant || Global::get().speedhackEnabled;
+    layer->m_noElasticity = instant;
     layer->show();
 
     g.layer = static_cast<geode::Popup*>(layer);
@@ -163,27 +140,7 @@ RecordLayer* RecordLayer::openMenu(bool instant) {
     return layer;
 }
 
-void RecordLayer::checkSpeedhack() {
-    std::string speedhackValue = mod->getSavedValue<std::string>("macro_speedhack");
-
-    if (std::count(speedhackValue.begin(), speedhackValue.end(), '.') == 0)
-        speedhackValue += ".0";
-
-    if (speedhackValue.back() == '.')
-        speedhackValue += "0";
-
-    if (speedhackValue[0] == '0' && speedhackValue[1] != '.')
-        speedhackValue.erase(0, 1);
-
-    if (speedhackValue[0] == '.')
-        speedhackValue = "0" + speedhackValue;
-
-    mod->setSavedValue("macro_speedhack", speedhackValue);
-}
-
 void RecordLayer::onClose(CCObject*) {
-    checkSpeedhack();
-
     PlayLayer* pl = PlayLayer::get();
 
     if (cursorWasHidden && pl)
@@ -218,7 +175,6 @@ void RecordLayer::toggleRecording(CCObject*) {
     }
 
     Interface::updateLabels();
-    Interface::updateButtons();
     Macro::updateTPS();
     this->updateTPS();
 
@@ -253,7 +209,6 @@ void RecordLayer::togglePlaying(CCObject*) {
     }
 
     Interface::updateLabels();
-    Interface::updateButtons();
     Macro::updateTPS();
     this->updateTPS();
 }
@@ -335,34 +290,6 @@ void RecordLayer::textChanged(CCTextInputNode* node) {
             return fpsInput->setString(mod->getSavedValue<std::string>("render_fps").c_str());
         mod->setSavedValue("render_fps", std::string(fpsInput->getString()));
     }
-
-    if (respawnInput && node == respawnInput) {
-        std::string str = respawnInput->getString();
-        mod->setSavedValue("respawn_time", numFromString<double>(str).unwrapOr(0.5));
-    }
-
-    if (tpsInput && node == tpsInput) {
-        float value = geode::utils::numFromString<float>(tpsInput->getString()).unwrapOr(0.f);
-        if (std::string_view(tpsInput->getString()) != "" && value < 999999 && value >= 0.f) {
-            mod->setSavedValue("macro_tps", value);
-            Global::get().tps = value;
-            Global::get().leftOver = 0.f;
-        }
-    }
-
-    if (!speedhackInput || node != speedhackInput) return;
-
-    if (std::string_view(speedhackInput->getString()) != "" && node == speedhackInput) {
-        std::string value = speedhackInput->getString();
-
-        if (value == ".")
-            speedhackInput->setString("0.");
-        else if (std::count(value.begin(), value.end(), '.') == 2 || std::stof(value) > 10)
-            return speedhackInput->setString(mod->getSavedValue<std::string>("macro_speedhack").c_str());
-    }
-
-    if (std::string_view(speedhackInput->getString()) != "")
-        mod->setSavedValue("macro_speedhack", std::string(speedhackInput->getString()));
 }
 
 void RecordLayer::updatePage(CCObject* obj) {
@@ -386,21 +313,9 @@ void RecordLayer::toggleSetting(CCObject* obj) {
 
     // Some of these get checked every frame so idk i didnt want to do mod->getSavedValue<bool> every time
     if (id == "macro_seed_enabled") g.seedEnabled = value;
-    if (id == "macro_speedhack_enabled") g.speedhackEnabled = value;
-    if (id == "macro_speedhack_audio") g.speedhackAudio = value;
     if (id == "p2_input_mirror") g.p2mirror = value;
-    if (id == "clickbot_enabled") g.clickbotEnabled = value;
-    if (id == "clickbot_playing_only") g.clickbotOnlyPlaying = value;
-    if (id == "clickbot_holding_only") g.clickbotOnlyHolding = value;
-    if (id == "macro_tps_enabled") g.tpsEnabled = value;
     if (id == "autoclicker_enabled") g.autoclicker = value;
-    if (id == "disable_shaders") g.disableShaders = value;
     if (id == "macro_auto_save") g.autosaveEnabled = value;
-
-    if (id == "macro_show_trajectory") {
-        g.showTrajectory = value;
-        if (!value) ShowTrajectory::trajectoryOff();
-    }
 
     if (id == "macro_coin_finder") {
         g.coinFinder = value;
@@ -417,19 +332,8 @@ void RecordLayer::toggleSetting(CCObject* obj) {
         Interface::updateLabels();
     }
 
-    if (id == "macro_frame_stepper") {
-        g.frameStepper = value;
-        Interface::updateButtons();
-    }
-
-    if (id == "clickbot_enabled" || id == "clickbot_playing_only")
-        Clickbot::updateSounds();
-
     if (id == "macro_hide_recording_label" || id == "macro_hide_playing_label" || id == "render_hide_labels")
         Interface::updateLabels();
-
-    if (id == "macro_hide_speedhack" || id == "macro_hide_stepper" || id == "macro_always_show_buttons")
-        Interface::updateButtons();
 
     if (id == "render_only_song" && value) {
         CCScene* scene = CCDirector::sharedDirector()->getRunningScene();
@@ -478,15 +382,7 @@ void RecordLayer::showKeybindsWarning() {
 }
 
 void RecordLayer::openKeybinds(CCObject*) {
-#ifdef GEODE_IS_WINDOWS
-
     geode::openKeybindsPopup(std::nullopt, Mod::get());
-
-#else
-
-    Interface::openButtonEditor();
-
-#endif
 }
 
 void RecordLayer::openPresets(CCObject*) {
@@ -638,6 +534,12 @@ bool RecordLayer::setup() {
     actionsLabel->setPosition(ccp(-201, 110));
     menu->addChild(actionsLabel);
 
+    tpsLabel = CCLabelBMFont::create("", "chatFont.fnt");
+    tpsLabel->setAnchorPoint({ 0, 0.5 });
+    tpsLabel->setOpacity(83);
+    tpsLabel->setPosition(ccp(-201, 101));
+    menu->addChild(tpsLabel);
+
     CCLabelBMFont* lbl = CCLabelBMFont::create("Macro", "goldFont.fnt");
     lbl->setPosition(ccp(-116.5, 112));
     lbl->setScale(0.575f);
@@ -700,9 +602,6 @@ bool RecordLayer::setup() {
 
 #ifdef GEODE_IS_WINDOWS
     btnSprite = ButtonSprite::create("Keybinds");
-#else
-    btnSprite = ButtonSprite::create("Buttons");
-#endif
     btnSprite->setScale(0.54f);
 
     btn = CCMenuItemSpriteExtra::create(btnSprite,
@@ -711,6 +610,7 @@ bool RecordLayer::setup() {
 
     btn->setPosition(ccp(40, -100));
     menu->addChild(btn);
+#endif
 
 
     btnSprite = ButtonSprite::create("More Settings");
@@ -949,7 +849,7 @@ bool RecordLayer::setup() {
         menu->addChild(lbl);
     }
 
-    if (!mod->getSettingValue<bool>("restore_page"))
+    if (!mod->getSettingValue<bool>("restore_page") || g.currentPage < 0 || g.currentPage >= static_cast<int>(settings.size()))
         g.currentPage = 0;
 
     goToSettingsPage(g.currentPage);
@@ -967,11 +867,7 @@ bool RecordLayer::setup() {
 }
 
 void RecordLayer::setToggleMember(CCMenuItemToggler* toggle, std::string id) {
-    if (id == "macro_speedhack_enabled") speedhackToggle = toggle;
     if (id == "macro_show_trajectory") trajectoryToggle = toggle;
-    if (id == "macro_noclip") noclipToggle = toggle;
-    if (id == "macro_frame_stepper") frameStepperToggle = toggle;
-    if (id == "macro_tps_enabled") tpsToggle = toggle;
 }
 
 void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
@@ -1041,70 +937,6 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
         menu->addChild(btn);
     }
 
-    if (sett.input == InputType::Speedhack) {
-        CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-        bg->setPosition(ccp(110, yPos + 10));
-        bg->setScale(0.355f);
-        bg->setColor({ 0,0,0 });
-        bg->setOpacity(75);
-        bg->setAnchorPoint({ 0, 1 });
-        bg->setContentSize({ 100, 55 });
-        bg->setZOrder(29);
-        nodes.push_back(static_cast<CCNode*>(bg));
-        menu->addChild(bg);
-
-        speedhackInput = CCTextInputNode::create(150, 30, "SH", "chatFont.fnt");
-        speedhackInput->setPosition(ccp(127.5, yPos));
-        speedhackInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-        speedhackInput->ignoreAnchorPointForPosition(true);
-        speedhackInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-        speedhackInput->m_textLabel->setScale(0.6);
-        speedhackInput->setMaxLabelScale(0.7f);
-        speedhackInput->setMouseEnabled(true);
-        speedhackInput->setTouchEnabled(true);
-        speedhackInput->setContentSize({ 32, 20 });
-        speedhackInput->setAllowedChars("0123456789.");
-        speedhackInput->setString(mod->getSavedValue<std::string>("macro_speedhack").c_str());
-        speedhackInput->setMaxLabelWidth(30.f);
-        speedhackInput->setDelegate(this);
-        speedhackInput->setMaxLabelLength(6);
-
-        nodes.push_back(static_cast<CCNode*>(speedhackInput));
-        menu->addChild(speedhackInput);
-    }
-
-    if (sett.input == InputType::Tps) {
-        tpsBg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-        tpsBg->setPosition(ccp(116, yPos + 10));
-        tpsBg->setScale(0.355f);
-        tpsBg->setColor({ 0,0,0 });
-        tpsBg->setOpacity(75);
-        tpsBg->setAnchorPoint({ 0, 1 });
-        tpsBg->setContentSize({ 100, 55 });
-        tpsBg->setZOrder(29);
-        nodes.push_back(static_cast<CCNode*>(tpsBg));
-        menu->addChild(tpsBg);
-
-        tpsInput = CCTextInputNode::create(150, 30, "tps", "chatFont.fnt");
-        tpsInput->setPosition(ccp(133.5, yPos));
-        tpsInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-        tpsInput->ignoreAnchorPointForPosition(true);
-        tpsInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-        tpsInput->m_textLabel->setScale(0.6);
-        tpsInput->setMaxLabelScale(0.7f);
-        tpsInput->setMouseEnabled(true);
-        tpsInput->setTouchEnabled(true);
-        tpsInput->setContentSize({ 32, 20 });
-        tpsInput->setAllowedChars("0123456789.");
-        tpsInput->setString(Utils::getSimplifiedString(fmt::format("{:.3f}", Mod::get()->getSavedValue<double>("macro_tps"))).c_str());
-        tpsInput->setMaxLabelWidth(30.f);
-        tpsInput->setDelegate(this);
-        tpsInput->setMaxLabelLength(9);
-
-        nodes.push_back(static_cast<CCNode*>(tpsInput));
-        menu->addChild(tpsInput);
-    }
-
     if (sett.input == InputType::Seed) {
         CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
         bg->setPosition(ccp(64, yPos + 10));
@@ -1136,62 +968,18 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
         nodes.push_back(static_cast<CCNode*>(seedInput));
         menu->addChild(seedInput);
     }
-
-    if (sett.input == InputType::Respawn) {
-        CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-        bg->setPosition(ccp(110, yPos + 10));
-        bg->setScale(0.355f);
-        bg->setColor({ 0,0,0 });
-        bg->setOpacity(75);
-        bg->setAnchorPoint({ 0, 1 });
-        bg->setContentSize({ 100, 55 });
-        bg->setZOrder(29);
-        nodes.push_back(static_cast<CCNode*>(bg));
-        menu->addChild(bg);
-
-        respawnInput = CCTextInputNode::create(150, 30, "sec", "chatFont.fnt");
-        respawnInput->setPosition(ccp(127.5, yPos));
-        respawnInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-        respawnInput->ignoreAnchorPointForPosition(true);
-        respawnInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-        respawnInput->m_textLabel->setScale(0.6);
-        respawnInput->setMaxLabelScale(0.7f);
-        respawnInput->setMouseEnabled(true);
-        respawnInput->setTouchEnabled(true);
-        respawnInput->setContentSize({ 32.f, 20.f });
-        respawnInput->setAllowedChars("0123456789.");
-        respawnInput->setString(fmt::format("{:.2}", mod->getSavedValue<double>("respawn_time")).c_str());
-        respawnInput->setMaxLabelWidth(30.f);
-        respawnInput->setDelegate(this);
-        respawnInput->setMaxLabelLength(4);
-
-        nodes.push_back(static_cast<CCNode*>(respawnInput));
-        menu->addChild(respawnInput);
-    }
 }
 
 void RecordLayer::goToSettingsPage(int page) {
-    checkSpeedhack();
-
     for (size_t i = 0; i < nodes.size(); i++)
         nodes[i]->removeFromParentAndCleanup(false);
 
     nodes.clear();
 
-    speedhackToggle = nullptr;
-    frameStepperToggle = nullptr;
     trajectoryToggle = nullptr;
-    noclipToggle = nullptr;
-    tpsToggle = nullptr;
-
-    speedhackInput = nullptr;
-    respawnInput = nullptr;
     seedInput = nullptr;
-    tpsInput = nullptr;
 
-    tpsBg = nullptr;
-
-    for (size_t i = 0; i < 6; i++)
+    for (size_t i = 0; i < settings[page].size() && i < 6; i++)
         loadSetting(settings[page][i], ySettingPositions[i]);
 
     updateDots();
@@ -1213,43 +1001,21 @@ void RecordLayer::onDiscord(CCObject*) {
 }
 
 void RecordLayer::updateTPS() {
-    if (!tpsInput || !tpsToggle || !tpsBg) return;
+    if (!tpsLabel) return;
     auto& g = Global::get();
 
-    tpsToggle->toggle(g.tpsEnabled);
-    tpsInput->setString(Utils::getSimplifiedString(fmt::format("{:.3f}", Mod::get()->getSavedValue<double>("macro_tps"))).c_str());
+    std::string current = Utils::getSimplifiedString(fmt::format("{:.2f}", Global::getTPS()));
+    std::string text = "TPS: " + current;
 
-    if (g.state == state::none || g.macro.inputs.empty()) {
-        if (CCMenuItemSpriteExtra* btn = tpsToggle->getChildByType<CCMenuItemSpriteExtra>(0))
-            if (CCSprite* spr = btn->getChildByType<CCSprite>(0))
-                spr->setOpacity(255);
-        if (CCMenuItemSpriteExtra* btn = tpsToggle->getChildByType<CCMenuItemSpriteExtra>(1))
-            if (CCSprite* spr = btn->getChildByType<CCSprite>(0))
-                spr->setOpacity(255);
-
-        tpsInput->setID("");
-        tpsBg->setOpacity(75);
-        tpsToggle->setEnabled(true);
-        tpsInput->m_textLabel->setOpacity(255);
-
-        tpsInput->detachWithIME();
-        tpsInput->onClickTrackNode(false);
-        tpsInput->m_cursor->setVisible(false);
+    if (!g.macro.inputs.empty() && std::abs(g.macro.framerate - Global::getTPS()) > 0.01f) {
+        text += " (macro: " + Utils::getSimplifiedString(fmt::format("{:.2f}", g.macro.framerate)) + ")";
+        tpsLabel->setColor({ 255, 120, 120 });
+        tpsLabel->setOpacity(200);
     } else {
-        if (CCMenuItemSpriteExtra* btn = tpsToggle->getChildByType<CCMenuItemSpriteExtra>(0))
-            if (CCSprite* spr = btn->getChildByType<CCSprite>(0))
-                spr->setOpacity(120);
-        if (CCMenuItemSpriteExtra* btn = tpsToggle->getChildByType<CCMenuItemSpriteExtra>(1))
-            if (CCSprite* spr = btn->getChildByType<CCSprite>(0))
-                spr->setOpacity(120);
-
-        tpsInput->setID("disabled-input"_spr);
-        tpsBg->setOpacity(30);
-        tpsToggle->setEnabled(false);
-        tpsInput->m_textLabel->setOpacity(120);
-
-        tpsInput->detachWithIME();
-        tpsInput->onClickTrackNode(false);
-        tpsInput->m_cursor->setVisible(false);
+        tpsLabel->setColor({ 255, 255, 255 });
+        tpsLabel->setOpacity(83);
     }
+
+    tpsLabel->setString(text.c_str());
+    tpsLabel->limitLabelWidth(140.f, 0.6f, 0.01f);
 }
