@@ -24,9 +24,6 @@ $execute {
     Global::get().frameFixesLimit = value;
   });
 
-  geode::listenForSettingChanges<bool>("lock_delta", [](bool value) {
-    Global::get().lockDelta = value;
-  });
 
   geode::listenForSettingChanges<bool>("auto_stop_playing", [](bool value) {
     Global::get().stopPlaying = value;
@@ -64,7 +61,7 @@ class $modify(PlayLayer) {
     if (g.state != state::recording) return PlayLayer::pauseGame(b1);
 
     g.ignoreRecordAction = true;
-    int frame = Global::getCurrentFrame() + 1;
+    int frame = Global::getCurrentFrame() + 1 + g.deathOffset;
 
     if (m_player1->m_holdingButtons[1]) {
       handleButton(false, 1, false);
@@ -138,16 +135,37 @@ class $modify(PlayLayer) {
     if (g.layoutMode)
       g.safeMode = true;
 
-    g.currentAction = 0;
-    g.currentFrameFix = 0;
+    // Record Deaths: a reset right after a recorded / intended death carries
+    // on with the same macro, offset by the frame the death happened on.
+    bool continueAfterDeath = g.deathRestart && !m_isPracticeMode && g.state != state::none
+      && g.macro.xdBotMacro && g.currentDeath > 0 && g.currentDeath <= g.macro.deaths.size();
+    g.deathRestart = false;
+
+    if (continueAfterDeath) {
+      g.deathOffset = g.macro.deaths[g.currentDeath - 1];
+    } else {
+      g.currentAction = 0;
+      g.currentFrameFix = 0;
+      Macro::resetDeathState();
+    }
+
     g.restart = false;
 
     if (g.state == state::recording)
       Macro::updateInfo(this);
 
-    if ((!m_isPracticeMode || frame <= 1 || g.checkpoints.empty()) && g.state == state::recording) {
+    if (continueAfterDeath && g.state == state::recording) {
+      Macro::resetVariables();
+
+      m_player1->m_holdingRight = false;
+      m_player1->m_holdingLeft = false;
+      m_player2->m_holdingRight = false;
+      m_player2->m_holdingLeft = false;
+    }
+    else if ((!m_isPracticeMode || frame <= 1 || g.checkpoints.empty()) && g.state == state::recording) {
       g.macro.inputs.clear();
       g.macro.frameFixes.clear();
+      g.macro.deaths.clear();
       g.checkpoints.clear();
 
       g.macro.framerate = Global::getTPS();
@@ -297,7 +315,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     if (!g.frameFixes || g.macro.inputs.empty()) return;
 
     if (!g.macro.frameFixes.empty())
-      if (1.f / Global::getTPS() * (frame - g.macro.frameFixes.back().frame) < 1.f / g.frameFixesLimit)
+      if (1.f / Global::getTPS() * (frame + g.deathOffset - g.macro.frameFixes.back().frame) < 1.f / g.frameFixesLimit)
         return;
  
     g.macro.recordFrameFix(frame, m_player1, m_player2);
@@ -314,9 +332,20 @@ class $modify(BGLHook, GJBaseGameLayer) {
       return;
     }
 
+    // Macro frames run on across recorded deaths (see Record Deaths).
+    int macroFrame = frame + g.deathOffset;
+
+    // Recorded death reached and the level didn't kill us itself: die now.
+    if (g.macro.xdBotMacro && g.currentDeath < g.macro.deaths.size() && macroFrame >= g.macro.deaths[g.currentDeath]) {
+      g.forcingDeath = true;
+      if (PlayLayer* pl = PlayLayer::get()) pl->destroyPlayer(m_player1, nullptr);
+      g.forcingDeath = false;
+      if (m_player1->m_isDead) return;
+    }
+
     m_fields->macroInput = true;
 
-    while (g.currentAction < g.macro.inputs.size() && frame >= g.macro.inputs[g.currentAction].frame) {
+    while (g.currentAction < g.macro.inputs.size() && macroFrame >= g.macro.inputs[g.currentAction].frame) {
       auto input = g.macro.inputs[g.currentAction];
 
       if (frame != g.respawnFrame) {
@@ -344,7 +373,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     if ((!g.frameFixes && !g.inputFixes) || !PlayLayer::get()) return;
 
-    while (g.currentFrameFix < g.macro.frameFixes.size() && frame >= g.macro.frameFixes[g.currentFrameFix].frame) {
+    while (g.currentFrameFix < g.macro.frameFixes.size() && macroFrame >= g.macro.frameFixes[g.currentFrameFix].frame) {
       auto& fix = g.macro.frameFixes[g.currentFrameFix];
 
       PlayerObject* p1 = m_player1;

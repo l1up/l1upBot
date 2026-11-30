@@ -1,0 +1,143 @@
+#include "../includes.hpp"
+
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/CCScheduler.hpp>
+
+// TPS bypass, Lock Delta, Real Time and Speed.
+//
+// Lock Delta: every physics update gets exactly 1/TPS seconds, so inputs land
+//   on the same tick every run (no float drift from GD's m_extraDelta rounding).
+// Real Time: with Lock Delta on, run as many fixed ticks per rendered frame as
+//   real time needs, so the game plays at normal speed. Off means exactly one
+//   tick per frame (game speed then follows your FPS).
+// Speed: scales time before it reaches the game (and pitches the music).
+
+namespace {
+
+    // Snapping the fractional part of the speed to these keeps dt * speed on
+    // clean values while a macro is running.
+    const std::vector<float> safeSpeedFractions = {
+        0.f, 1.0f / 240, 1.0f / 120, 1.0f / 80, 1.0f / 60, 1.0f / 48,
+        1.0f / 40, 1.0f / 30, 1.0f / 24, 1.0f / 20, 1.0f / 16,
+        1.0f / 15, 1.0f / 12, 1.0f / 10, 1.0f / 8, 1.0f / 6,
+        1.0f / 5, 1.0f / 4, 1.0f / 3, 1.0f / 2
+    };
+
+    float effectiveSpeed() {
+        auto& g = Global::get();
+        float speed = Global::getSpeed();
+        if (speed == 1.f || g.state == state::none) return speed;
+
+        float whole = std::floor(speed);
+        float fraction = speed - whole;
+        float closest = 0.f;
+
+        for (float value : safeSpeedFractions)
+            if (std::abs(fraction - value) < std::abs(fraction - closest))
+                closest = value;
+
+        float snapped = whole + closest;
+        return snapped > 0.f ? snapped : 1.f / 240;
+    }
+
+    bool isPlayLayer(GJBaseGameLayer* layer) {
+        PlayLayer* pl = PlayLayer::get();
+        return pl && static_cast<GJBaseGameLayer*>(pl) == layer;
+    }
+
+    bool bypassActive() {
+        auto& g = Global::get();
+        return g.lockDelta || Global::getTPS() != 240.f;
+    }
+
+}
+
+class $modify(PhysicsBGL, GJBaseGameLayer) {
+
+    void update(float dt) {
+        auto& g = Global::get();
+
+        if (!isPlayLayer(this) || !bypassActive())
+            return GJBaseGameLayer::update(dt);
+
+        double tick = 1.0 / Global::getTPS();
+
+        // Lock Delta without Real Time: one tick per rendered frame.
+        if (g.lockDelta && !g.realTime) {
+            g.leftOver = 0.0;
+            return GJBaseGameLayer::update(static_cast<float>(tick));
+        }
+
+        // Fixed ticks at real-time speed.
+        g.leftOver += dt;
+
+        // Don't try to catch up more than a quarter second after a lag spike.
+        double maxBacklog = std::max(0.25, tick);
+        if (g.leftOver > maxBacklog) g.leftOver = maxBacklog;
+
+        int ticks = static_cast<int>(std::floor(g.leftOver / tick + 1e-7));
+        if (ticks <= 0) return;
+
+        auto start = std::chrono::steady_clock::now();
+        int done = 0;
+
+        for (; done < ticks; done++) {
+            GJBaseGameLayer::update(static_cast<float>(tick));
+
+            // Too slow to keep up: drop the rest instead of freezing the game.
+            if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(33)) {
+                done++;
+                g.leftOver = 0.0;
+                return;
+            }
+        }
+
+        g.leftOver -= done * tick;
+        if (g.leftOver < 0.0) g.leftOver = 0.0;
+    }
+
+    double getModifiedDelta(float dt) {
+        if (!isPlayLayer(this) || !bypassActive())
+            return GJBaseGameLayer::getModifiedDelta(dt);
+
+        double tick = 1.0 / Global::getTPS();
+
+        if (m_resumeTimer > 0) {
+            m_resumeTimer--;
+            dt = 0.f;
+        }
+
+        // Time warp below 1 shortens each tick, like vanilla does with 1/240.
+        double warp = m_gameState.m_timeWarp <= 1.f ? m_gameState.m_timeWarp : 1.0;
+        double step = warp * tick;
+
+        double total = dt + m_extraDelta;
+        double rounded = std::round(total / step) * step;
+        m_extraDelta = total - rounded;
+
+        return rounded;
+    }
+
+};
+
+class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
+
+    void update(float dt) {
+        auto& g = Global::get();
+
+        // The renderer drives time itself.
+        if (g.renderer.recording || g.renderer.recordingAudio || !PlayLayer::get()) {
+            Global::updatePitch(1.f);
+            return CCScheduler::update(dt);
+        }
+
+        float speed = effectiveSpeed();
+        Global::updatePitch(speed);
+
+        if (speed != 1.f)
+            g.safeMode = true;
+
+        CCScheduler::update(dt * speed);
+    }
+
+};

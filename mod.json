@@ -153,12 +153,6 @@
 			"description": "Stops playing the macro when it ends.",
 			"type": "bool",
 			"default": true
-		},
-		"lock_delta": {
-			"name": "Lock Delta",
-			"description": "Locks the delta.",
-			"type": "bool",
-			"default": false
 		}
 	},
 	"resources": {

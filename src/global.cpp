@@ -33,6 +33,7 @@ struct IncompatibleMod {
 const std::vector<IncompatibleMod> incompatibleMods {
   { "syzzi.click_between_frames", true, { {"soft-toggle", false, true }, { "actual-delta", true } } },
   { "alphalaneous.click_after_frames", true, { { "soft-toggle", false, true } } },
+  { "thesillydoggo.qolmod", true, { { "tps-bypass_enabled", true, false, true } } },
   // { "zmx.cbf-lite", false, {  } }
 };
 
@@ -40,8 +41,60 @@ bool Global::hasIncompatibleMods() {
   std::vector<std::string> modsToDisable;
   std::vector<std::string> settingsToDisable;
 
-  // Mod menu TPS bypasses (Prism, GDH, QOLMod, ...) are fine now: the bot
-  // detects the tick rate instead of fighting over it.
+  // The bot runs its own TPS bypass, so a mod menu's one must be off.
+  if (Mod* mod = Loader::get()->getLoadedMod("firee.prism")) {
+    auto json = mod->getSavedValue<matjson::Value>("values");
+    for (const auto& obj : json.asArray().unwrap()) {
+
+      if (obj["name"].asString().unwrapOrDefault() != "TPS Bypass") continue;
+
+      if (obj["value"].asInt().unwrapOrDefault() != 240)
+        settingsToDisable.push_back("<cr>TPS Bypass (Prism Menu)</c>");
+
+      break;
+
+    }
+  }
+
+  #ifdef GEODE_IS_WINDOWS
+
+  if (Mod* mod = Loader::get()->getLoadedMod("tobyadd.gdh")) {
+    std::filesystem::path configPath = mod->getSaveDir() / "config.json";
+	  using namespace nlohmann;
+
+    if (std::filesystem::exists(configPath)) {
+      std::ifstream jsonFile(configPath);
+      if (jsonFile.is_open()) {
+        json jsonData;
+        jsonFile >> jsonData;
+        if (jsonData.contains("tps_enabled")) {
+          if (jsonData["tps_enabled"])
+            settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
+        }
+      }
+    }
+  }
+
+  #else
+
+  if (Mod* mod = Loader::get()->getLoadedMod("tobyadd.gdh_mobile")) {
+    std::filesystem::path configPath = mod->getSaveDir() / "config.json";
+	  using namespace nlohmann;
+    
+    if (std::filesystem::exists(configPath)) {
+      std::ifstream jsonFile(configPath);
+      if (jsonFile.is_open()) {
+        json jsonData;
+        jsonFile >> jsonData;
+        if (jsonData.contains("fps_value")) {
+          if (jsonData["fps_value"] != 240)
+            settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
+        }
+      }
+    }
+  }
+
+  #endif
 
   for (IncompatibleMod incompatMod : incompatibleMods) {
     Mod* mod = Loader::get()->getLoadedMod(incompatMod.ID);
@@ -100,7 +153,7 @@ bool Global::hasIncompatibleMods() {
 
 float Global::getTPS() {
   auto& g = Global::get();
-  return g.tps > 0.f ? g.tps : 240.f;
+  return g.tps >= 240.f ? g.tps : 240.f;
 }
 
 int Global::getCurrentFrame(bool editor) {
@@ -193,6 +246,34 @@ void Global::updateSeed(bool isRestart) {
 #endif
   }
 
+}
+
+float Global::getSpeed() {
+  auto& g = Global::get();
+  return g.speed > 0.f ? g.speed : 1.f;
+}
+
+void Global::setTPS(float tps) {
+  auto& g = Global::get();
+  g.tps = std::max(240.f, tps);
+  g.leftOver = 0.0;
+  g.mod->setSavedValue("macro_tps", static_cast<double>(g.tps));
+}
+
+void Global::updatePitch(float value) {
+  auto& g = Global::get();
+  if (g.currentPitch == value) return;
+
+  FMODAudioEngine* fmod = FMODAudioEngine::sharedEngine();
+  if (!fmod || !fmod->m_system) return;
+
+  FMOD::ChannelGroup* channel = nullptr;
+  fmod->m_system->getMasterChannelGroup(&channel);
+
+  if (channel) {
+    channel->setPitch(value);
+    g.currentPitch = value;
+  }
 }
 
 PauseLayer* Global::getPauseLayer() {
@@ -317,7 +398,15 @@ $execute{
   
   g.frameOffset = g.mod->getSettingValue<int64_t>("frame_offset");
   g.frameFixesLimit = g.mod->getSettingValue<int64_t>("frame_fixes_limit");
-  g.lockDelta = g.mod->getSettingValue<bool>("lock_delta");
+  // Lock Delta and Real Time are on unless the user turned them off.
+  if (!g.mod->hasSavedValue("macro_lock_delta")) g.mod->setSavedValue("macro_lock_delta", true);
+  if (!g.mod->hasSavedValue("macro_real_time")) g.mod->setSavedValue("macro_real_time", true);
+  g.lockDelta = g.mod->getSavedValue<bool>("macro_lock_delta");
+  g.realTime = g.mod->getSavedValue<bool>("macro_real_time");
+  g.recordDeaths = g.mod->getSavedValue<bool>("macro_record_deaths");
+  g.tps = std::max(240.f, static_cast<float>(g.mod->getSavedValue<double>("macro_tps", 240.0)));
+  g.speed = static_cast<float>(g.mod->getSavedValue<double>("macro_speed", 1.0));
+  if (g.speed <= 0.f) g.speed = 1.f;
   g.stopPlaying = g.mod->getSettingValue<bool>("auto_stop_playing");
 
   if (g.mod->getSettingValue<std::string>("macro_accuracy") == "Frame Fixes")

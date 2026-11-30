@@ -55,6 +55,8 @@ public:
 
     static void handlePortal(PlayerObject* player, int id);
 
+    static float tickDelta(PlayLayer* pl);
+
     static cocos2d::ccColor3B ccc3BFromccc4F(cocos2d::ccColor4F color) {
         return ccc3((int)(color.r * 255), (int)(color.g * 255), (int)(color.b * 255));
     }
@@ -75,7 +77,11 @@ public:
     cocos2d::ccColor4F color2;
     cocos2d::ccColor4F color3;
 
-    cocos2d::CCPoint player1Trajectory[480];
-    cocos2d::CCPoint player2Trajectory[480];
+    // Per-tick delta of the real player's last PlayerObject::update, in GD's
+    // units (60 = one second). Only the real players write this.
+    float realDelta = 0.25f;
+
+    std::vector<cocos2d::CCPoint> player1Trajectory;
+    std::vector<cocos2d::CCPoint> player2Trajectory;
 
 };

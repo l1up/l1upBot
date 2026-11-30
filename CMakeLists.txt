@@ -16,7 +16,8 @@ add_library(${PROJECT_NAME} SHARED
     src/renderer/renderer.cpp
 
     src/hacks/other.cpp
-    src/hacks/tps_detect.cpp
+    src/hacks/physics.cpp
+    src/hacks/record_deaths.cpp
     src/hacks/layout_mode.cpp
     src/hacks/show_trajectory.cpp
     src/hacks/coin_finder.cpp

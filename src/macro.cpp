@@ -18,7 +18,7 @@ void Macro::recordAction(int frame, int button, bool player2, bool hold) {
     if (Macro::flipControls())
       player2 = !player2;
 
-    g.macro.inputs.push_back(input(frame, button, player2, hold));
+    g.macro.inputs.push_back(input(frame + g.deathOffset, button, player2, hold));
 }
 
 void Macro::recordFrameFix(int frame, PlayerObject* p1, PlayerObject* p2) {
@@ -32,7 +32,7 @@ void Macro::recordFrameFix(int frame, PlayerObject* p1, PlayerObject* p2) {
       p2Rotation += p2Rotation < 0 ? 360.f : -360.f;
 
     Global::get().macro.frameFixes.push_back({
-      frame,
+      frame + Global::get().deathOffset,
       { p1->getPosition(), p1Rotation },
       { p2->getPosition(), p2Rotation }
     });
@@ -117,16 +117,15 @@ void Macro::updateInfo(PlayLayer* pl) {
 void Macro::updateTPS() {
     auto& g = Global::get();
 
-    // Only checked once actually playing inside a level; the load note covers the menu.
-    if (g.state == state::playing && PlayLayer::get() && !g.macro.inputs.empty()) {
-        float macroTPS = g.macro.framerate > 0.f ? g.macro.framerate : 240.f;
+    // Playing a macro switches the bot's TPS to the macro's.
+    if (g.state == state::playing && !g.macro.inputs.empty()) {
+        float macroTPS = g.macro.framerate >= 240.f ? g.macro.framerate : 240.f;
 
         if (std::abs(macroTPS - Global::getTPS()) > 0.01f) {
-            std::string m = Utils::getSimplifiedString(fmt::format("{:.2f}", macroTPS));
-            std::string cur = Utils::getSimplifiedString(fmt::format("{:.2f}", Global::getTPS()));
+            Global::setTPS(macroTPS);
             Notification::create(
-                fmt::format("Macro is {} TPS but the game runs at {} TPS. Set your TPS bypass to {}.", m, cur, m),
-                NotificationIcon::Warning, 4.f
+                fmt::format("TPS set to {} to match the macro", Utils::getSimplifiedString(fmt::format("{:.2f}", macroTPS))),
+                NotificationIcon::Info, 2.5f
             )->show();
         }
     }
@@ -266,6 +265,13 @@ Macro Macro::XDtoGDR(std::filesystem::path path) {
 
     return newMacro;
 
+}
+
+void Macro::resetDeathState() {
+    auto& g = Global::get();
+    g.deathOffset = 0;
+    g.currentDeath = 0;
+    g.deathRestart = false;
 }
 
 void Macro::resetVariables() {

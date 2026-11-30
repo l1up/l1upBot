@@ -13,6 +13,13 @@
 
 const std::vector<std::vector<RecordSetting>> settings {
 	{
+		{ "TPS:", "macro_tps", InputType::Tps, 0.4f },
+		{ "Speed:", "macro_speed", InputType::Speed, 0.4f },
+		{ "Lock Delta:", "macro_lock_delta", InputType::None },
+		{ "Real Time:", "macro_real_time", InputType::None },
+		{ "Record Deaths:", "macro_record_deaths", InputType::None }
+	},
+	{
 		{ "Seed:", "macro_seed_enabled", InputType::Seed, 0.4f },
 		{ "Show Trajectory:", "macro_show_trajectory", InputType::Settings, 0.325f, menu_selector(TrajectorySettingsLayer::open)  },
 		{ "Enable Coin Finder:", "macro_coin_finder", InputType::None },
@@ -272,6 +279,25 @@ void RecordLayer::textChanged(CCTextInputNode* node) {
         }
     }
 
+    if (tpsInput && node == tpsInput) {
+        auto num = numFromString<float>(tpsInput->getString());
+        // Applied while typing only once it's a valid value; below 240 isn't supported.
+        if (num && num.unwrap() >= 240.f && num.unwrap() <= 100000.f) {
+            Global::setTPS(num.unwrap());
+            updateTPS(false);
+        }
+        return;
+    }
+
+    if (speedInput && node == speedInput) {
+        auto num = numFromString<float>(speedInput->getString());
+        if (num && num.unwrap() > 0.f && num.unwrap() <= 100.f) {
+            Global::get().speed = num.unwrap();
+            mod->setSavedValue("macro_speed", static_cast<double>(num.unwrap()));
+        }
+        return;
+    }
+
     if (node == codecInput)
         mod->setSavedValue("render_codec", std::string(codecInput->getString()));
 
@@ -312,6 +338,9 @@ void RecordLayer::toggleSetting(CCObject* obj) {
 
     // Some of these get checked every frame so idk i didnt want to do mod->getSavedValue<bool> every time
     if (id == "macro_seed_enabled") g.seedEnabled = value;
+    if (id == "macro_lock_delta") { g.lockDelta = value; g.leftOver = 0.0; }
+    if (id == "macro_real_time") { g.realTime = value; g.leftOver = 0.0; }
+    if (id == "macro_record_deaths") g.recordDeaths = value;
     if (id == "p2_input_mirror") g.p2mirror = value;
     if (id == "autoclicker_enabled") g.autoclicker = value;
     if (id == "macro_auto_save") g.autosaveEnabled = value;
@@ -887,6 +916,44 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
         // Code when disabled xD!
     }
 
+    if (sett.input == InputType::Tps || sett.input == InputType::Speed) {
+        bool isTps = sett.input == InputType::Tps;
+
+        CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
+        bg->setPosition(ccp(127, yPos + 10));
+        bg->setScale(0.355f);
+        bg->setColor({ 0,0,0 });
+        bg->setOpacity(75);
+        bg->setAnchorPoint({ 0, 1 });
+        bg->setContentSize({ 165, 55 });
+        bg->setZOrder(29);
+        nodes.push_back(static_cast<CCNode*>(bg));
+        menu->addChild(bg);
+
+        CCTextInputNode* input = CCTextInputNode::create(150, 30, isTps ? "240" : "1", "chatFont.fnt");
+        input->setPosition(ccp(156.3f, yPos));
+        input->m_textField->setAnchorPoint({ 0.5f, 0.5f });
+        input->ignoreAnchorPointForPosition(true);
+        input->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
+        input->m_textLabel->setScale(0.6);
+        input->setMaxLabelScale(0.7f);
+        input->setMouseEnabled(true);
+        input->setTouchEnabled(true);
+        input->setContentSize({ 55, 20 });
+        input->setAllowedChars("0123456789.");
+        input->setString(Utils::getSimplifiedString(fmt::format("{:.2f}", isTps ? Global::getTPS() : Global::getSpeed())).c_str());
+        input->setMaxLabelWidth(50.f);
+        input->setDelegate(this);
+        input->setMaxLabelLength(8);
+        nodes.push_back(static_cast<CCNode*>(input));
+        menu->addChild(input);
+
+        if (isTps) tpsInput = input;
+        else speedInput = input;
+
+        return;
+    }
+
     CCMenuItemToggler* toggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, menu_selector(RecordLayer::toggleSetting));
     toggle->setPosition(ccp(175, yPos));
     toggle->setScale(toggleScale);
@@ -977,6 +1044,8 @@ void RecordLayer::goToSettingsPage(int page) {
 
     trajectoryToggle = nullptr;
     seedInput = nullptr;
+    tpsInput = nullptr;
+    speedInput = nullptr;
 
     for (size_t i = 0; i < settings[page].size() && i < 6; i++)
         loadSetting(settings[page][i], ySettingPositions[i]);
@@ -999,7 +1068,10 @@ void RecordLayer::onDiscord(CCObject*) {
     );
 }
 
-void RecordLayer::updateTPS() {
+void RecordLayer::updateTPS(bool refreshInput) {
+    if (refreshInput && tpsInput)
+        tpsInput->setString(Utils::getSimplifiedString(fmt::format("{:.2f}", Global::getTPS())).c_str());
+
     if (!tpsLabel) return;
     auto& g = Global::get();
 

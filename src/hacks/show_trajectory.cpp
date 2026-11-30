@@ -63,58 +63,74 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
     t.creatingTrajectory = false;
     g.creatingTrajectory = false;
 }
-float rot = 0.f;
+float ShowTrajectory::tickDelta(PlayLayer* pl) {
+    // One physics tick in GD's player units (0.25 at 240 TPS), shortened by
+    // time warp below 1 like the real step.
+    float warp = std::min(1.f, pl->m_gameState.m_timeWarp);
+    return 60.f / Global::getTPS() * warp;
+}
+
 void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, bool hold, bool inverted) {
 
     bool player2 = pl->m_player2 == realPlayer;
+    int length = std::clamp(t.length, 0, 5000);
+
+    auto& points = player2 ? t.player2Trajectory : t.player1Trajectory;
+    if (static_cast<int>(points.size()) < length) points.resize(length);
 
     PlayerData playerData = PlayerPracticeFixes::saveData(realPlayer);
     PlayerPracticeFixes::applyData(fakePlayer, playerData, false, true);
 
     t.cancelTrajectory = false;
 
-    for (int i = 0; i < t.length; i++) {
+    // The real player may be moved in more than one sub-step per tick; copy
+    // that so the line follows the same path.
+    float tick = tickDelta(pl);
+    float sub = t.realDelta > 0.f ? t.realDelta : tick;
+    int subSteps = std::clamp(static_cast<int>(std::round(tick / sub)), 1, 4);
+    float stepDelta = tick / subSteps;
+
+    // Same order as a real tick: input, move, collide, rotate.
+    if (hold) fakePlayer->pushButton(static_cast<PlayerButton>(1));
+    else fakePlayer->releaseButton(static_cast<PlayerButton>(1));
+
+    if (pl->m_levelSettings->m_platformerMode)
+        (inverted ? !realPlayer->m_isGoingLeft : realPlayer->m_isGoingLeft)
+            ? fakePlayer->pushButton(static_cast<PlayerButton>(2))
+            : fakePlayer->pushButton(static_cast<PlayerButton>(3));
+
+    for (int i = 0; i < length; i++) {
         CCPoint prevPos = fakePlayer->getPosition();
 
-        if (hold) {
-            if (player2)
-                t.player2Trajectory[i] = prevPos;
-            else
-                t.player1Trajectory[i] = prevPos;
+        if (hold) points[i] = prevPos;
+
+        for (int s = 0; s < subSteps && !t.cancelTrajectory; s++) {
+            fakePlayer->m_collisionLogTop->removeAllObjects();
+            fakePlayer->m_collisionLogBottom->removeAllObjects();
+            fakePlayer->m_collisionLogLeft->removeAllObjects();
+            fakePlayer->m_collisionLogRight->removeAllObjects();
+
+            fakePlayer->update(stepDelta);
+            pl->checkCollisions(fakePlayer, stepDelta, false);
+            if (t.cancelTrajectory) break;
+            fakePlayer->updateRotation(stepDelta);
         }
 
-        fakePlayer->m_collisionLogTop->removeAllObjects();
-        fakePlayer->m_collisionLogBottom->removeAllObjects();
-        fakePlayer->m_collisionLogLeft->removeAllObjects();
-        fakePlayer->m_collisionLogRight->removeAllObjects();
-
-        pl->checkCollisions(fakePlayer, t.delta, false);
+        fakePlayer->updatePlayerScale();
 
         if (t.cancelTrajectory) {
-            fakePlayer->updatePlayerScale();
+            t.trajectoryNode()->drawSegment(prevPos, fakePlayer->getPosition(), 0.6f, hold ? t.color1 : t.color2);
             drawPlayerHitbox(fakePlayer, t.trajectoryNode());
             break;
         }
 
-        if (i == 0) {
-            hold ? fakePlayer->pushButton(static_cast<PlayerButton>(1)) : fakePlayer->releaseButton(static_cast<PlayerButton>(1));
-            if (pl->m_levelSettings->m_platformerMode)
-                (inverted ? !realPlayer->m_isGoingLeft : realPlayer->m_isGoingLeft) ? fakePlayer->pushButton(static_cast<PlayerButton>(2)) : fakePlayer->pushButton(static_cast<PlayerButton>(3));
-        }
-
-        fakePlayer->update(t.delta);
-        fakePlayer->updateRotation(t.delta);
-        fakePlayer->updatePlayerScale();
-
         cocos2d::ccColor4F color = hold ? t.color1 : t.color2;
 
-        if (!hold) {
-            if ((player2 && t.player2Trajectory[i] == prevPos) || !player2 && t.player1Trajectory[i] == prevPos)
-                color = t.color3;
-        }
+        if (!hold && points[i] == prevPos)
+            color = t.color3;
 
-        if (i >= t.length - 40)
-            color.a = (t.length - i) / 40.f;
+        if (i >= length - 40)
+            color.a = (length - i) / 40.f;
 
         t.trajectoryNode()->drawSegment(prevPos, fakePlayer->getPosition(), 0.6f, color);
     }
@@ -209,10 +225,14 @@ void ShowTrajectory::handlePortal(PlayerObject* player, int id) {
         player->togglePlayerScale(false, true);
         player->updatePlayerScale();
         break;
-        // case 11:
-            // player->flipGravity(true, true); break;
-        // case 10:
-            // player->flipGravity(false, true); break;
+    // Gravity portals set gravity (not toggle), so only flip when it differs;
+    // they're touched every tick while overlapping.
+    case 11:
+        if (!player->m_isUpsideDown) player->flipGravity(true, true);
+        break;
+    case 10:
+        if (player->m_isUpsideDown) player->flipGravity(false, true);
+        break;
     case 200: player->m_playerSpeed = 0.7f; break;
     case 201: player->m_playerSpeed = 0.9f; break;
     case 202: player->m_playerSpeed = 1.1f; break;
@@ -273,6 +293,12 @@ class $modify(PlayLayer) {
         m_objectLayer->addChild(t.fakePlayer2);
 
         m_objectLayer->addChild(t.trajectoryNode(), 500);
+    }
+
+    // Runs before every other mod's destroyPlayer hook, so noclip / death
+    // indicator mods never see the trajectory's fake deaths.
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("PlayLayer::destroyPlayer", Priority::FirstPre);
     }
 
     void destroyPlayer(PlayerObject * player, GameObject * gameObject) {
@@ -402,7 +428,11 @@ class $modify(PlayerObject) {
 
     void update(float dt) {
         PlayerObject::update(dt);
-        t.delta = dt;
+
+        if (t.creatingTrajectory) return;
+        PlayLayer* pl = PlayLayer::get();
+        if (pl && (this == pl->m_player1 || this == pl->m_player2))
+            t.realDelta = dt;
     }
 
     void playSpiderDashEffect(cocos2d::CCPoint p0, cocos2d::CCPoint p1) {

@@ -35,6 +35,31 @@ struct Macro : gdr::Replay<Macro, input> {
 public:
 
     bool canChangeFPS = true;
+
+    // Record Deaths: macro frames where the player died on purpose. Saved as
+    // "deaths" in the file; bots that don't know it just ignore it.
+    std::vector<int> deaths;
+
+    void parseExtension(nlohmann::json::object_t obj) override {
+        deaths.clear();
+        auto it = obj.find("deaths");
+        if (it == obj.end() || !it->second.is_array()) return;
+
+        for (auto const& value : it->second)
+            if (value.is_number_integer()) deaths.push_back(value.get<int>());
+
+        std::sort(deaths.begin(), deaths.end());
+    }
+
+    nlohmann::json::object_t saveExtension() const override {
+        nlohmann::json::object_t obj;
+        if (!deaths.empty()) obj["deaths"] = deaths;
+        return obj;
+    }
+
+    // Clears inputs, frame fixes and deaths, plus the playback/recording
+    // position used by Record Deaths.
+    static void resetDeathState();
     uintptr_t seed = 0;
     bool xdBotMacro = true;
 

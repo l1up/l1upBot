@@ -12,7 +12,9 @@ enum InputType {
 	None,
 	Settings,
 	Autosave,
-	Seed
+	Seed,
+	Tps,
+	Speed
 };
 
 struct RecordSetting {
@@ -51,6 +53,8 @@ public:
 	CCTextInputNode* fpsInput = nullptr;
 	CCTextInputNode* codecInput = nullptr;
 	CCTextInputNode* seedInput = nullptr;
+	CCTextInputNode* tpsInput = nullptr;
+	CCTextInputNode* speedInput = nullptr;
 
 	std::vector<CCNode*> nodes;
 	std::vector<CCSprite*> dots;
@@ -126,7 +130,7 @@ public:
 
 	void onDiscord(CCObject*);
 
-	void updateTPS();
+	void updateTPS(bool refreshInput = true);
 
 	void showKeybindsWarning();
 

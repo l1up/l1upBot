@@ -47,8 +47,15 @@ public:
 
     static bool hasIncompatibleMods();
 
-    // Tick rate the game is currently running at (auto-detected, see hacks/tps_detect.cpp).
+    // Physics tick rate set in the menu (hacks/physics.cpp runs the bypass).
     static float getTPS();
+
+    // Game speed multiplier set in the menu (1 = normal).
+    static float getSpeed();
+
+    static void setTPS(float tps);
+
+    static void updatePitch(float value);
 
     static int getCurrentFrame(bool editor = false);
 
@@ -89,9 +96,14 @@ public:
     bool frameLabel = false;
     bool trajectoryBothSides = false;
     bool p2mirror = false;
-    bool lockDelta = false;
+    bool lockDelta = true;
+    bool realTime = true;
+    bool recordDeaths = false;
     bool stopPlaying = false;
-    float tps = 240.f; // detected, never set by the bot
+    float tps = 240.f;
+    float speed = 1.f;
+    float currentPitch = 1.f;
+    double leftOver = 0.0; // real-time accumulator for fixed ticks
     bool autoclicker = false;
     bool autoclickerP1 = false;
     bool autoclickerP2 = false;
@@ -120,6 +132,14 @@ public:
 
     size_t currentAction = 0;
     size_t currentFrameFix = 0;
+
+    // Record Deaths: frame offset of the current attempt inside the macro,
+    // index of the next death to play, and whether the coming reset follows
+    // a recorded / intended death.
+    int deathOffset = 0;
+    size_t currentDeath = 0;
+    bool deathRestart = false;
+    bool forcingDeath = false;
     int frameFixesLimit = 240;
     bool frameFixes = false;
     bool inputFixes = false;
