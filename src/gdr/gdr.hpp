@@ -14,7 +14,16 @@ cocos2d::CCPoint dataFromString(std::string dataString);
 
 std::vector<std::string> splitByChar(std::string str, char splitChar);
 
-const std::string xdBotVersion = "v2.3.11";
+// Macros made by this bot are written as l1upBot. They use the same format as
+// xdBot's, and macros saved earlier still say "xdBot", so both names count as
+// this bot's own format everywhere a macro is read.
+// Keep the version in step with mod.json.
+const std::string l1upBotName = "l1upBot";
+const std::string l1upBotVersion = "v2.4.1";
+
+inline bool isOwnBot(std::string const& name) {
+	return name == "xdBot" || name == l1upBotName;
+}
 
 namespace gdr {
 
@@ -164,10 +173,10 @@ namespace gdr {
 				replay.framerate = replayJson["framerate"];
 
 			bool rotation = ver.find("beta.") == std::string::npos && ver.find("alpha.") == std::string::npos;
-			if (replay.botInfo.name == "xdBot" && ver == "v2.0.0") rotation = true;
+			if (isOwnBot(replay.botInfo.name) && ver == "v2.0.0") rotation = true;
 
 			// bool offset = false;
-			int offset = replay.botInfo.name == "xdBot" ? 1 : 0;
+			int offset = isOwnBot(replay.botInfo.name) ? 1 : 0;
 
 			if (offset == 1) {
 				if (ver.front() == 'v') ver = ver.substr(1);
@@ -232,7 +241,7 @@ namespace gdr {
 					frameFix.p2.rotate = false;
 
 				} else if (frameFixJson.contains("p1")) {
-					if (replay.botInfo.name != "xdBot") rotation = false;
+					if (!isOwnBot(replay.botInfo.name)) rotation = false;
 
 					if (frameFixJson["p1"].contains("x"))
 						frameFix.p1.pos.x = frameFixJson["p1"]["x"];

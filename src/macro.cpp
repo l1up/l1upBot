@@ -113,8 +113,8 @@ void Macro::updateInfo(PlayLayer* pl) {
     if (g.macro.author == "")
         g.macro.author = "N/A";
 
-    g.macro.botInfo.name = "xdBot";
-    g.macro.botInfo.version = xdBotVersion;
+    g.macro.botInfo.name = l1upBotName;
+    g.macro.botInfo.version = l1upBotVersion;
     g.macro.xdBotMacro = true;
 }
 
@@ -344,7 +344,7 @@ bool Macro::startContinue() {
 
     if (!pl) return fail("Open a level first");
     if (g.macro.inputs.empty()) return fail("Load a macro first");
-    if (g.macro.botInfo.name != "xdBot") return fail("Continue only works with macros made with this bot");
+    if (!isOwnBot(g.macro.botInfo.name)) return fail("Continue only works with macros made with this bot");
     if (pl->m_isPracticeMode && !g.macro.deaths.empty()) return fail("Macros with recorded deaths can't be continued in practice mode");
     if (pl->m_levelEndAnimationStarted) return fail("Restart the level first");
     if (Global::hasIncompatibleMods()) return false;

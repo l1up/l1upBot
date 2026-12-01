@@ -52,7 +52,7 @@ class $modify(CCKeyboardDispatcher) {
   }
 };
 
-// xdBot's keybinds are Geode v5 keybind settings (see mod.json). Each one is
+// l1upBot's keybinds are Geode v5 keybind settings (see mod.json). Each one is
 // declared with "migrate-from" so binds made with the old Custom Keybinds mod
 // carry over automatically.
 static void onKeybind(std::string_view id, bool down) {

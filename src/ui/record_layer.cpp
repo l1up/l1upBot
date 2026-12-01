@@ -238,7 +238,7 @@ void RecordLayer::togglePlaying(CCObject*) {
         g.currentAction = 0;
         g.currentFrameFix = 0;
 
-        g.macro.xdBotMacro = g.macro.botInfo.name == "xdBot";
+        g.macro.xdBotMacro = isOwnBot(g.macro.botInfo.name);
         
         PlayLayer* pl = PlayLayer::get();
 
@@ -446,7 +446,7 @@ void RecordLayer::toggleSetting(CCObject* obj) {
         }
 
         if (!value)
-            Notification::create("xdBot Button is disabled.", NotificationIcon::Warning)->show();
+            Notification::create("l1upBot Button is disabled.", NotificationIcon::Warning)->show();
     }
 }
 
@@ -454,7 +454,7 @@ void RecordLayer::showKeybindsWarning() {
     if (!mod->setSavedValue("opened_keybinds", true))
         FLAlertLayer::create(
             "Warning",
-            "Scroll down to find xdBot's keybinds",
+            "Scroll down to find l1upBot's keybinds",
             "Ok"
         )->show();
 }
@@ -543,7 +543,7 @@ bool RecordLayer::setup() {
     CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
     CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
 
-    CCLabelBMFont* versionLabel = CCLabelBMFont::create(("xdBot " + xdBotVersion).c_str(), "chatFont.fnt");
+    CCLabelBMFont* versionLabel = CCLabelBMFont::create((l1upBotName + " " + Mod::get()->getVersion().toVString()).c_str(), "chatFont.fnt");
     versionLabel->setOpacity(63);
     versionLabel->setPosition(ccp(-217, -125));
     versionLabel->setAnchorPoint({ 0, 0.5 });
@@ -1195,11 +1195,11 @@ void RecordLayer::goToSettingsPage(int page) {
 void RecordLayer::onDiscord(CCObject*) {
     geode::createQuickPopup(
         "Discord",
-        "Join the <cb>Discord</c> server?\n(<cl>discord.gg/w6yvdzVzBd</c>).",
+        "Join the <cb>Discord</c> server?\n(<cl>discord.gg/szhc354M9U</c>).",
         "No", "Yes",
         [](auto, bool btn2) {
         	if (btn2)
-				geode::utils::web::openLinkInBrowser("https://discord.gg/w6yvdzVzBd");
+				geode::utils::web::openLinkInBrowser("https://discord.gg/szhc354M9U");
         }
     );
 }

@@ -707,7 +707,7 @@ void MacroCell::handleLoad() {
 	g.restart = true;
 	g.macro.canChangeFPS = false;
 
-    g.macro.xdBotMacro = g.macro.botInfo.name == "xdBot";
+    g.macro.xdBotMacro = isOwnBot(g.macro.botInfo.name);
 
 	// Match the bot's TPS to the macro right away.
 	if (!g.macro.inputs.empty() && g.macro.framerate >= 240.f && std::abs(g.macro.framerate - Global::getTPS()) > 0.01f) {

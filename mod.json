@@ -4,11 +4,11 @@
 		"win": "2.2081",
 		"android": "2.2081"
 	},
-	"version": "1.0.0",
+	"version": "2.4.1",
 	"id": "l1up.l1upbot",
 	"name": "l1upBot",
 	"developer": "l1up",
-	"description": "haha get it source",
+	"description": "Best Free Bot fr",
 	"dependencies": {
 		"eclipse.ffmpeg-api": {
 			"version": ">=2.0.0",
@@ -26,7 +26,7 @@
 		"open_menu": {
 			"type": "keybind",
 			"name": "Open Menu",
-			"description": "Opens the xdBot menu.",
+			"description": "Opens the l1upBot menu.",
 			"default": "Alt+F",
 			"migrate-from": "zilko.xdbot/open_menu"
 		},
@@ -34,14 +34,14 @@
 			"type": "keybind",
 			"name": "Record Macro",
 			"description": "Toggles recording.",
-			"default": "",
+			"default": "Alt+G",
 			"migrate-from": "zilko.xdbot/toggle_recording"
 		},
 		"toggle_playing": {
 			"type": "keybind",
 			"name": "Play Macro",
 			"description": "Toggles playing.",
-			"default": "",
+			"default": "Alt+H",
 			"migrate-from": "zilko.xdbot/toggle_playing"
 		},
 		"show_trajectory": {
@@ -55,7 +55,7 @@
 			"type": "keybind",
 			"name": "Render",
 			"description": "Toggles rendering.",
-			"default": "",
+			"default": "Alt+P",
 			"migrate-from": "zilko.xdbot/toggle_render"
 		},
 		"macro_lock_delta": {
@@ -185,7 +185,7 @@
 		},
 		"level_settings_button": {
 			"name": "Show Button At Settings",
-			"description": "Shows the xdBot button in the level settings layer.",
+			"description": "Shows the l1upBot button in the level settings layer.",
 			"type": "bool",
 			"default": false
 		},
@@ -217,8 +217,8 @@
 		]
 	},
 	"links": {
-		"source": "https://github.com/ZiLko/xdBot",
-		"community": "https://discord.gg/w6yvdzVzBd"
+		"source": "https://github.com/l1up/l1upBot",
+		"community": "https://discord.gg/szhc354M9U"
 	},
 	"tags": [
 		"gameplay",

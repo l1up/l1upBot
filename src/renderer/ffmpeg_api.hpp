@@ -8,7 +8,7 @@
 // pulled in by the Geode CLI because the mod is listed as an optional
 // dependency in mod.json.
 //
-// If that header is not available at build time, xdBot still builds: the API
+// If that header is not available at build time, l1upBot still builds: the API
 // path reports an error at runtime and the ffmpeg.exe path (Windows) keeps
 // working.
 
@@ -17,9 +17,9 @@
     #define XDBOT_HAS_FFMPEG_API 1
 #else
     #if defined(_MSC_VER) && !defined(__clang__)
-        #pragma message("xdBot: FFmpeg API header not found, building without FFmpeg API support")
+        #pragma message("l1upBot: FFmpeg API header not found, building without FFmpeg API support")
     #else
-        #warning "xdBot: FFmpeg API header not found, building without FFmpeg API support"
+        #warning "l1upBot: FFmpeg API header not found, building without FFmpeg API support"
     #endif
     #define XDBOT_HAS_FFMPEG_API 0
 
@@ -40,7 +40,7 @@
 
         private:
             static geode::Result<> unavailable() {
-                return geode::Err("xdBot was built without FFmpeg API support");
+                return geode::Err("l1upBot was built without FFmpeg API support");
             }
         };
 
@@ -48,10 +48,10 @@
         public:
             AudioMixer() = delete;
             static geode::Result<> mixVideoAudio(std::filesystem::path const&, std::filesystem::path const&, std::filesystem::path const&) {
-                return geode::Err("xdBot was built without FFmpeg API support");
+                return geode::Err("l1upBot was built without FFmpeg API support");
             }
             static geode::Result<> mixVideoRaw(std::filesystem::path const&, std::vector<float> const&, std::filesystem::path const&) {
-                return geode::Err("xdBot was built without FFmpeg API support");
+                return geode::Err("l1upBot was built without FFmpeg API support");
             }
         };
     }

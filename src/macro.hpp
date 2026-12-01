@@ -30,7 +30,7 @@ struct input : gdr::Input {
 
 struct Macro : gdr::Replay<Macro, input> {
 
-    Macro() : Replay("xdBot", xdBotVersion.c_str()) {}
+    Macro() : Replay(l1upBotName.c_str(), l1upBotVersion.c_str()) {}
 
 public:
 
