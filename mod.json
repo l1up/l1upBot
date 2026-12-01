@@ -58,23 +58,77 @@
 			"default": "",
 			"migrate-from": "zilko.xdbot/toggle_render"
 		},
-		"macro_accuracy": {
-			"type": "string",
-			"name": "Accuracy",
-			"default": "Frame Fixes",
-			"one-of": [
-				"Vanilla",
-				"Input Fixes",
-				"Frame Fixes"
-			]
+		"macro_lock_delta": {
+			"name": "Lock Delta",
+			"description": "Runs physics with a fixed step while recording or playing. Keeps macros consistent.",
+			"type": "bool",
+			"default": true
 		},
-		"frame_offset": {
-			"name": "Frame Offset",
-			"description": "Adds a frame offset when recording or playing macros",
-			"type": "int",
-			"default": 0,
-			"min": -8,
-			"max": 8
+		"macro_real_time": {
+			"name": "Real Time",
+			"description": "Runs physics in real time while recording or playing, with any TPS.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_auto_safe_mode": {
+			"name": "Auto Safe Mode",
+			"description": "Turns on safe mode automatically when the bot affects the attempt.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_always_practice_fixes": {
+			"name": "Always Practice Fixes",
+			"description": "Applies practice fixes even when not recording.",
+			"type": "bool",
+			"default": false
+		},
+		"macro_auto_save": {
+			"name": "Enable Auto Saving",
+			"description": "Saves the macro automatically (set it up from the Autosaves button in the menu).",
+			"type": "bool",
+			"default": false
+		},
+		"macro_show_frame_label": {
+			"name": "Show Frame Label",
+			"description": "Shows the current frame on screen.",
+			"type": "bool",
+			"default": false
+		},
+		"macro_hide_playing_label": {
+			"name": "Hide Playing Label",
+			"description": "Hides the \"Playing\" label.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_hide_recording_label": {
+			"name": "Hide Recording Label",
+			"description": "Hides the \"Recording\" label.",
+			"type": "bool",
+			"default": false
+		},
+		"render_hide_labels": {
+			"name": "Hide Labels on Render",
+			"description": "Hides the bot's labels while rendering.",
+			"type": "bool",
+			"default": true
+		},
+		"menu_show_button": {
+			"name": "Button on Pause Menu",
+			"description": "Shows the bot's button on the pause menu.",
+			"type": "bool",
+			"default": true
+		},
+		"menu_pause_on_open": {
+			"name": "Pause on Open",
+			"description": "Pauses the game when the menu is opened.",
+			"type": "bool",
+			"default": false
+		},
+		"menu_show_cursor": {
+			"name": "Force Cursor on Open",
+			"description": "Shows the cursor when the menu is opened.",
+			"type": "bool",
+			"default": true
 		},
 		"endscreen_button": {
 			"name": "Button at Endscreen",

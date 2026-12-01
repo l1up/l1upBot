@@ -170,7 +170,7 @@ int Global::getCurrentFrame(bool editor) {
   int frame;
   // levelTime = pl->m_gameState.m_levelTime;
 
-  if (!g.macro.xdBotMacro && g.state == state::playing) {
+  if ((!g.macro.xdBotMacro && g.state == state::playing) || (g.macro.xdBotMacro && g.macro.progressFrames)) {
     frame = pl->m_gameState.m_currentProgress;
   }
   else {
@@ -246,6 +246,27 @@ void Global::updateSeed(bool isRestart) {
 #endif
   }
 
+}
+
+void Global::setAccuracy(std::string const& mode) {
+  auto& g = Global::get();
+  std::string value = mode;
+  if (value != "Vanilla" && value != "Input Fixes" && value != "Frame Fixes") value = "Frame Fixes";
+
+  g.frameFixes = value == "Frame Fixes";
+  g.inputFixes = value == "Input Fixes";
+  g.mod->setSavedValue("macro_accuracy", value);
+}
+
+$execute {
+  // Settings that live in More Settings: keep the cached values in sync.
+  geode::listenForSettingChanges<bool>("macro_lock_delta", [](bool v) { auto& g = Global::get(); g.lockDelta = v; g.leftOver = 0.0; });
+  geode::listenForSettingChanges<bool>("macro_real_time", [](bool v) { auto& g = Global::get(); g.realTime = v; g.leftOver = 0.0; });
+  geode::listenForSettingChanges<bool>("macro_auto_save", [](bool v) { Global::get().autosaveEnabled = v; });
+  geode::listenForSettingChanges<bool>("macro_show_frame_label", [](bool v) { Global::get().frameLabel = v; Interface::updateLabels(); });
+  geode::listenForSettingChanges<bool>("macro_hide_playing_label", [](bool) { Interface::updateLabels(); });
+  geode::listenForSettingChanges<bool>("macro_hide_recording_label", [](bool) { Interface::updateLabels(); });
+  geode::listenForSettingChanges<bool>("render_hide_labels", [](bool) { Interface::updateLabels(); });
 }
 
 float Global::getSpeed() {
@@ -378,17 +399,28 @@ $execute{
 
   }
 
+  // These moved from the bot's menu to More Settings: carry old choices over once.
+  if (!g.mod->hasSavedValue("settings_moved_8")) {
+    for (auto key : { "macro_lock_delta", "macro_real_time", "macro_auto_safe_mode", "macro_always_practice_fixes",
+                      "macro_auto_save", "macro_show_frame_label", "macro_hide_playing_label", "macro_hide_recording_label",
+                      "render_hide_labels", "menu_show_button", "menu_pause_on_open", "menu_show_cursor" }) {
+      if (g.mod->hasSavedValue(key))
+        g.mod->setSettingValue<bool>(key, g.mod->getSavedValue<bool>(key));
+    }
+    g.mod->setSavedValue("settings_moved_8", true);
+  }
+
   g.showTrajectory = g.mod->getSavedValue<bool>("macro_show_trajectory");
   g.coinFinder = g.mod->getSavedValue<bool>("macro_coin_finder");
   g.seedEnabled = g.mod->getSavedValue<bool>("macro_seed_enabled");
-  g.frameLabel = g.mod->getSavedValue<bool>("macro_show_frame_label");
+  g.frameLabel = g.mod->getSettingValue<bool>("macro_show_frame_label");
   g.trajectoryBothSides = g.mod->getSavedValue<bool>("macro_trajectory_both_sides");
   g.p2mirror = g.mod->getSavedValue<bool>("p2_input_mirror");
   g.autoclicker = g.mod->getSavedValue<bool>("autoclicker_enabled");
   g.autoclickerP1 = g.mod->getSavedValue<bool>("autoclicker_p1");
   g.autoclickerP2 = g.mod->getSavedValue<bool>("autoclicker_p2");
   g.autosaveIntervalEnabled = g.mod->getSavedValue<bool>("autosave_interval_enabled");
-  g.autosaveEnabled = g.mod->getSavedValue<bool>("macro_auto_save");
+  g.autosaveEnabled = g.mod->getSettingValue<bool>("macro_auto_save");
 
   g.holdFor = g.mod->getSavedValue<int64_t>("autoclicker_hold_for");
   g.releaseFor = g.mod->getSavedValue<int64_t>("autoclicker_release_for");
@@ -398,13 +430,10 @@ $execute{
 
   g.autosaveInterval = (geode::utils::numFromString<float>(g.mod->getSavedValue<std::string>("autosave_interval")).unwrapOr(0.f) * 60);
   
-  g.frameOffset = g.mod->getSettingValue<int64_t>("frame_offset");
+  g.frameOffset = std::clamp<int>(static_cast<int>(g.mod->getSavedValue<int64_t>("macro_frame_offset", 0)), -8, 8);
   g.frameFixesLimit = g.mod->getSettingValue<int64_t>("frame_fixes_limit");
-  // Lock Delta and Real Time are on unless the user turned them off.
-  if (!g.mod->hasSavedValue("macro_lock_delta")) g.mod->setSavedValue("macro_lock_delta", true);
-  if (!g.mod->hasSavedValue("macro_real_time")) g.mod->setSavedValue("macro_real_time", true);
-  g.lockDelta = g.mod->getSavedValue<bool>("macro_lock_delta");
-  g.realTime = g.mod->getSavedValue<bool>("macro_real_time");
+  g.lockDelta = g.mod->getSettingValue<bool>("macro_lock_delta");
+  g.realTime = g.mod->getSettingValue<bool>("macro_real_time");
   g.recordDeaths = g.mod->getSavedValue<bool>("macro_record_deaths");
   if (!g.mod->hasSavedValue("macro_desync_check")) g.mod->setSavedValue("macro_desync_check", true);
   g.desyncCheck = g.mod->getSavedValue<bool>("macro_desync_check");
@@ -414,10 +443,7 @@ $execute{
   if (g.speed <= 0.f) g.speed = 1.f;
   g.stopPlaying = g.mod->getSettingValue<bool>("auto_stop_playing");
 
-  if (g.mod->getSettingValue<std::string>("macro_accuracy") == "Frame Fixes")
-    g.frameFixes = true;
-  else if (g.mod->getSettingValue<std::string>("macro_accuracy") == "Input Fixes")
-    g.inputFixes = true;
+  Global::setAccuracy(g.mod->getSavedValue<std::string>("macro_accuracy", "Frame Fixes"));
 
   g.macro.author = "N/A";
   g.macro.description = "N/A";

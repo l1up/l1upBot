@@ -797,7 +797,7 @@ void Renderer::handleRecording(PlayLayer* pl, int frame) {
             lastFrame_t = pl->m_gameState.m_levelTime;
 
             // Music restarts with each attempt, so sync it to this attempt's frame.
-            int correctMusicTime = static_cast<int>((frame / static_cast<float>(Global::getTPS()) + pl->m_levelSettings->m_songOffset) * 1000);
+            int correctMusicTime = static_cast<int>((static_cast<float>(pl->m_gameState.m_levelTime) + pl->m_levelSettings->m_songOffset) * 1000);
             correctMusicTime += fmod->m_musicOffset;
 
             if (fmod->getMusicTimeMS(0) - correctMusicTime >= 110)

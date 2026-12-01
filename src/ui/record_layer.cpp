@@ -15,37 +15,22 @@ const std::vector<std::vector<RecordSetting>> settings {
 	{
 		{ "TPS:", "macro_tps", InputType::Tps, 0.4f },
 		{ "Speed:", "macro_speed", InputType::Speed, 0.4f },
-		{ "Lock Delta:", "macro_lock_delta", InputType::None },
-		{ "Real Time:", "macro_real_time", InputType::None },
 		{ "Record Deaths:", "macro_record_deaths", InputType::None },
-		{ "Playback Noclip:", "macro_noclip_playback", InputType::None }
+		{ "Playback Noclip:", "macro_noclip_playback", InputType::None },
+		{ "Accuracy:", "macro_accuracy", InputType::Accuracy, 0.4f },
+		{ "Show Trajectory:", "macro_show_trajectory", InputType::Settings, 0.325f, menu_selector(TrajectorySettingsLayer::open) }
 	},
 	{
 		{ "Seed:", "macro_seed_enabled", InputType::Seed, 0.4f },
-		{ "Show Trajectory:", "macro_show_trajectory", InputType::Settings, 0.325f, menu_selector(TrajectorySettingsLayer::open)  },
-		{ "Enable Coin Finder:", "macro_coin_finder", InputType::None },
+		{ "Frame Offset:", "macro_frame_offset", InputType::FrameOffset, 0.35f },
 		{ "Enable Layout Mode:", "macro_layout_mode", InputType::None },
-		{ "Auto Safe Mode:", "macro_auto_safe_mode", InputType::None },
-		{ "Always Practice Fixes:", "macro_always_practice_fixes", InputType::None }
-	},
-	{
-	#ifdef GEODE_IS_WINDOWS
-		{ "Force cursor on open:", "menu_show_cursor", InputType::None },
-		{ "Button on pause menu:", "menu_show_button", InputType::None },
-		{ "Pause on open:", "menu_pause_on_open", InputType::None },
-	#endif
-		{ "Hide labels on render:", "render_hide_labels", InputType::None },
-		{ "Hide playing label:", "macro_hide_playing_label", InputType::None },
-		{ "Hide recording label:", "macro_hide_recording_label", InputType::None }
-	},
-	{
+		{ "Enable Coin Finder:", "macro_coin_finder", InputType::None },
 		{ "Enable Autoclicker:", "autoclicker_enabled", InputType::Settings, 0.3f, menu_selector(AutoclickerLayer::open) },
-		{ "Input Mirror:", "p2_input_mirror", InputType::Settings, 0.325f, menu_selector(MirrorSettingsLayer::open) },
+		{ "Input Mirror:", "p2_input_mirror", InputType::Settings, 0.325f, menu_selector(MirrorSettingsLayer::open) }
+	},
+	{
 		{ "Ignore inputs:", "macro_ignore_inputs", InputType::None },
-		{ "Show Frame Label:", "macro_show_frame_label", InputType::None },
-		{ "Enable Auto Saving:", "macro_auto_save", InputType::Autosave },
 		{ "Desync Check:", "macro_desync_check", InputType::None }
-		// { "Auto Stop Playing:", "macro_auto_stop_playing", InputType::None }
 	}
 };
 
@@ -55,7 +40,7 @@ class $modify(PauseLayer) {
 
         #ifdef GEODE_IS_WINDOWS
 
-        if (!Mod::get()->getSavedValue<bool>("menu_show_button")) return;
+        if (!Mod::get()->getSettingValue<bool>("menu_show_button")) return;
 
         #endif
 
@@ -84,17 +69,6 @@ class $modify(PauseLayer) {
 };
 
 $execute{
-    geode::listenForSettingChanges<int64_t>("frame_offset", [](int64_t value) {
-        auto& g = Global::get();
-        g.frameOffset = value;
-
-        if (g.layer) {
-            static_cast<RecordLayer*>(g.layer)->warningLabel->setString(("WARNING: Currently recording / playing macros with a frame offset of " + std::to_string(value)).c_str());
-            static_cast<RecordLayer*>(g.layer)->warningLabel->setVisible(value != 0);
-            static_cast<RecordLayer*>(g.layer)->warningSprite->setVisible(value != 0);
-        }
-
-  });
 
     geode::listenForSettingChanges<cocos2d::ccColor3B>("background_color", [](cocos2d::ccColor3B value) {
         auto& g = Global::get();
@@ -127,12 +101,12 @@ RecordLayer* RecordLayer::openMenu(bool instant) {
     if (g.layer)
         static_cast<RecordLayer*>(g.layer)->onClose(nullptr);
 
-    if (pl && g.mod->getSavedValue<bool>("menu_pause_on_open")) {
+    if (pl && g.mod->getSettingValue<bool>("menu_pause_on_open")) {
         if (!pl->m_isPaused)
             pl->pauseGame(false);
     }
 #ifdef GEODE_IS_WINDOWS
-    else if (pl && g.mod->getSavedValue<bool>("menu_show_cursor")) {
+    else if (pl && g.mod->getSettingValue<bool>("menu_show_cursor")) {
         cursor = cocos2d::CCEGLView::sharedOpenGLView()->getShouldHideCursor();
         cocos2d::CCEGLView::sharedOpenGLView()->showCursor(true);
     }
@@ -176,6 +150,13 @@ void RecordLayer::toggleRecording(CCObject*) {
         g.currentAction = 0;
         g.currentFrameFix = 0;
         g.restart = true;
+        g.pendingInputs.clear();
+        g.lastStepFrame = -1;
+
+        // A fresh recording uses step timing. Adding onto an existing old
+        // macro (practice) keeps that macro's timing so frames stay consistent.
+        if (g.macro.inputs.empty())
+            g.macro.progressFrames = true;
 
         PlayLayer* pl = PlayLayer::get();
         if (pl) {
@@ -189,6 +170,22 @@ void RecordLayer::toggleRecording(CCObject*) {
     this->updateTPS();
 
     g.lastAutoSaveMS = std::chrono::steady_clock::now();
+}
+
+void RecordLayer::updateFrameOffsetWarning() {
+    int value = Global::get().frameOffset;
+    if (warningLabel) {
+        warningLabel->setString(("WARNING: Currently recording / playing macros with a frame offset of " + std::to_string(value)).c_str());
+        warningLabel->setVisible(value != 0);
+    }
+    if (warningSprite) warningSprite->setVisible(value != 0);
+}
+
+void RecordLayer::onAccuracy(CCObject*) {
+    auto& g = Global::get();
+    std::string next = g.frameFixes ? "Vanilla" : (g.inputFixes ? "Frame Fixes" : "Input Fixes");
+    Global::setAccuracy(next);
+    goToSettingsPage(g.currentPage);
 }
 
 void RecordLayer::onContinue(CCObject*) {
@@ -292,6 +289,18 @@ void RecordLayer::textChanged(CCTextInputNode* node) {
         else {
             return seedInput->setString(mod->getSavedValue<std::string>("macro_seed").c_str());
         }
+    }
+
+    if (frameOffsetInput && node == frameOffsetInput) {
+        std::string str = frameOffsetInput->getString();
+        if (str.empty() || str == "-") return;
+        auto num = numFromString<int>(str);
+        if (num && num.unwrap() >= -8 && num.unwrap() <= 8) {
+            Global::get().frameOffset = num.unwrap();
+            mod->setSavedValue("macro_frame_offset", static_cast<int64_t>(num.unwrap()));
+            updateFrameOffsetWarning();
+        }
+        return;
     }
 
     if (tpsInput && node == tpsInput) {
@@ -678,6 +687,21 @@ bool RecordLayer::setup() {
     btn->setPosition(ccp(-115, 34));
     menu->addChild(btn);
 
+    {
+        CCSprite* emptyBtn = CCSprite::createWithSpriteFrameName("GJ_plainBtn_001.png");
+        emptyBtn->setScale(0.42f);
+
+        CCSprite* folderIcon = CCSprite::createWithSpriteFrameName("folderIcon_001.png");
+        folderIcon->setPosition(emptyBtn->getContentSize() / 2);
+        folderIcon->setScale(0.7f);
+        emptyBtn->addChild(folderIcon);
+
+        CCMenuItemSpriteExtra* autosavesBtn = CCMenuItemSpriteExtra::create(emptyBtn, this, menu_selector(RecordLayer::onAutosaves));
+        autosavesBtn->setPosition(ccp(-37, 104));
+        autosavesBtn->setID("autosaves-button"_spr);
+        menu->addChild(autosavesBtn);
+    }
+
     btnSprite = ButtonSprite::create("Continue");
     btnSprite->setScale(0.4f);
 
@@ -944,6 +968,56 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
         // Code when disabled xD!
     }
 
+    if (sett.input == InputType::Accuracy) {
+        auto& g = Global::get();
+        std::string mode = g.frameFixes ? "Frame Fixes" : (g.inputFixes ? "Input Fixes" : "Vanilla");
+
+        ButtonSprite* spr = ButtonSprite::create(mode.c_str());
+        spr->setScale(0.42f);
+
+        CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(RecordLayer::onAccuracy));
+        btn->setPosition(ccp(150, yPos));
+        btn->setID("accuracy-button"_spr);
+
+        nodes.push_back(static_cast<CCNode*>(btn));
+        menu->addChild(btn);
+        return;
+    }
+
+    if (sett.input == InputType::FrameOffset) {
+        CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
+        bg->setPosition(ccp(127, yPos + 10));
+        bg->setScale(0.355f);
+        bg->setColor({ 0,0,0 });
+        bg->setOpacity(75);
+        bg->setAnchorPoint({ 0, 1 });
+        bg->setContentSize({ 165, 55 });
+        bg->setZOrder(29);
+        nodes.push_back(static_cast<CCNode*>(bg));
+        menu->addChild(bg);
+
+        CCTextInputNode* input = CCTextInputNode::create(150, 30, "0", "chatFont.fnt");
+        input->setPosition(ccp(156.3f, yPos));
+        input->m_textField->setAnchorPoint({ 0.5f, 0.5f });
+        input->ignoreAnchorPointForPosition(true);
+        input->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
+        input->m_textLabel->setScale(0.6);
+        input->setMaxLabelScale(0.7f);
+        input->setMouseEnabled(true);
+        input->setTouchEnabled(true);
+        input->setContentSize({ 55, 20 });
+        input->setAllowedChars("-0123456789");
+        input->setString(std::to_string(Global::get().frameOffset).c_str());
+        input->setMaxLabelWidth(50.f);
+        input->setDelegate(this);
+        input->setMaxLabelLength(2);
+        nodes.push_back(static_cast<CCNode*>(input));
+        menu->addChild(input);
+
+        frameOffsetInput = input;
+        return;
+    }
+
     if (sett.input == InputType::Tps || sett.input == InputType::Speed) {
         bool isTps = sett.input == InputType::Tps;
 
@@ -1073,6 +1147,7 @@ void RecordLayer::goToSettingsPage(int page) {
     trajectoryToggle = nullptr;
     seedInput = nullptr;
     tpsInput = nullptr;
+    frameOffsetInput = nullptr;
     speedInput = nullptr;
 
     for (size_t i = 0; i < settings[page].size() && i < 6; i++)

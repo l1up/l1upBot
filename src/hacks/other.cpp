@@ -35,7 +35,7 @@ class $modify(PlayLayer) {
     }
 
     void showNewBest(bool po, int p1, int p2, bool p3, bool p4, bool p5) {
-        if (!Global::get().safeMode || !Mod::get()->getSavedValue<bool>("macro_auto_safe_mode"))
+        if (!Global::get().safeMode || !Mod::get()->getSettingValue<bool>("macro_auto_safe_mode"))
             PlayLayer::showNewBest(po, p1, p2, p3, p4, p5);
     };
 
@@ -49,7 +49,7 @@ class $modify(PlayLayer) {
 
         bool wasTestMode = m_isTestMode;
 
-        if (g.safeMode && g.mod->getSavedValue<bool>("macro_auto_safe_mode"))
+        if (g.safeMode && g.mod->getSettingValue<bool>("macro_auto_safe_mode"))
             m_isTestMode = true;
 
         if (m_isPracticeMode)
@@ -114,7 +114,7 @@ class $modify(EndLevelLayer) {
                 btn->setPositionX(btn->getPositionX() + 1);
         }
 
-        if (!g.mod->getSavedValue<bool>("macro_auto_safe_mode")) return;
+        if (!g.mod->getSettingValue<bool>("macro_auto_safe_mode")) return;
 
         CCLabelBMFont* lbl = CCLabelBMFont::create("Auto-safe-mode", "goldFont.fnt");
         lbl->setPosition({ 3.5, 10 });
@@ -138,7 +138,7 @@ class $modify(EndLevelLayer) {
 class $modify(GJGameLevel) {
 
     void savePercentage(int p0, bool p1, int p2, int p3, bool p4) {
-        if (!Global::get().safeMode || !Mod::get()->getSavedValue<bool>("macro_auto_safe_mode"))
+        if (!Global::get().safeMode || !Mod::get()->getSettingValue<bool>("macro_auto_safe_mode"))
             GJGameLevel::savePercentage(p0, p1, p2, p3, p4);
     }
 };

@@ -14,7 +14,9 @@ enum InputType {
 	Autosave,
 	Seed,
 	Tps,
-	Speed
+	Speed,
+	Accuracy,
+	FrameOffset
 };
 
 struct RecordSetting {
@@ -54,6 +56,10 @@ public:
 	CCTextInputNode* codecInput = nullptr;
 	CCTextInputNode* seedInput = nullptr;
 	CCTextInputNode* tpsInput = nullptr;
+	CCTextInputNode* frameOffsetInput = nullptr;
+
+	void onAccuracy(CCObject*);
+	void updateFrameOffsetWarning();
 	CCTextInputNode* speedInput = nullptr;
 
 	std::vector<CCNode*> nodes;

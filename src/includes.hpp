@@ -52,6 +52,7 @@ public:
 
     // Game speed multiplier set in the menu (1 = normal).
     static float getSpeed();
+    static void setAccuracy(std::string const& mode);
 
     static void setTPS(float tps);
 
@@ -148,6 +149,13 @@ public:
     size_t continueFrameFixes = 0;
     size_t continueDeaths = 0;
     float continueSpeed = 10.f;
+
+    // Step-based recording: live clicks wait here and are applied (and
+    // recorded) at the start of the next physics step, the same point where
+    // playback applies its inputs.
+    struct PendingInput { bool hold; int button; bool player2; };
+    std::vector<PendingInput> pendingInputs;
+    int lastStepFrame = -1;
 
     bool noclipPlayback = false;
     bool desyncCheck = true;

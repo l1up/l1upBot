@@ -391,8 +391,7 @@ void Macro::finishContinue(PlayLayer* pl) {
     // Music ran at normal pitch during the fast part; put it where it belongs.
     if (!pl->m_isPracticeMode) {
         FMODAudioEngine* fmod = FMODAudioEngine::sharedEngine();
-        int frame = Global::getCurrentFrame();
-        int musicTime = static_cast<int>((frame / Global::getTPS() + pl->m_levelSettings->m_songOffset) * 1000.f) + fmod->m_musicOffset;
+        int musicTime = static_cast<int>((static_cast<float>(pl->m_gameState.m_levelTime) + pl->m_levelSettings->m_songOffset) * 1000.f) + fmod->m_musicOffset;
         if (musicTime > 0) fmod->setMusicTimeMS(musicTime, true, 0);
     }
 

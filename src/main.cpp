@@ -11,16 +11,6 @@
 
 $execute {
 
-  geode::listenForSettingChanges<std::string>("macro_accuracy", [](std::string value) {
-    auto& g = Global::get();
-    
-    g.frameFixes = false;
-    g.inputFixes = false;
-
-    if (value == "Frame Fixes") g.frameFixes = true;
-    if (value == "Input Fixes") g.inputFixes = true;
-  });
-
   geode::listenForSettingChanges<int64_t>("frame_fixes_limit", [](int64_t value) {
     Global::get().frameFixesLimit = value;
   });
@@ -60,6 +50,22 @@ class $modify(PlayLayer) {
     if (!m_player1 || !m_player2) return PlayLayer::pauseGame(b1);
 
     if (g.state != state::recording) return PlayLayer::pauseGame(b1);
+
+    // Step timing: release held buttons through the queue, so the release is
+    // applied and recorded at the next step like any other click.
+    if (g.macro.xdBotMacro && g.macro.progressFrames) {
+      bool platformer = m_levelSettings->m_platformerMode;
+      bool twoPlayers = m_levelSettings->m_twoPlayerMode;
+
+      for (int p = 0; p < (twoPlayers ? 2 : 1); p++) {
+        PlayerObject* player = p == 0 ? m_player1 : m_player2;
+        for (int b = 1; b <= (platformer ? 3 : 1); b++)
+          if (player->m_holdingButtons[b])
+            g.pendingInputs.push_back({ false, b, p == 1 });
+      }
+
+      return PlayLayer::pauseGame(b1);
+    }
 
     g.ignoreRecordAction = true;
     int frame = Global::getCurrentFrame() + 1 + g.deathOffset;
@@ -105,6 +111,8 @@ class $modify(PlayLayer) {
     auto& g = Global::get();
     g.firstAttempt = true;  
     Macro::endContinue();
+    g.pendingInputs.clear();
+    g.lastStepFrame = -1;
 
     if (!PlayLayer::init(level, b1, b2)) return false;
 
@@ -121,6 +129,8 @@ class $modify(PlayLayer) {
     PlayLayer::resetLevel();
 
     auto& g = Global::get();
+    g.pendingInputs.clear();
+    g.lastStepFrame = -1;
 
     int frame = Global::getCurrentFrame();
 
@@ -189,6 +199,7 @@ class $modify(PlayLayer) {
       g.macro.frameFixes.clear();
       g.macro.deaths.clear();
       g.checkpoints.clear();
+      g.macro.progressFrames = true;
 
       g.macro.framerate = Global::getTPS();
       if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
@@ -210,7 +221,7 @@ class $modify(PlayLayer) {
       m_player2->m_holdingButtons[3] = false;
     }
 
-    if (!m_levelSettings->m_platformerMode || (!g.mod->getSavedValue<bool>("macro_always_practice_fixes") && g.state != state::recording)) return;
+    if (!m_levelSettings->m_platformerMode || (!g.mod->getSettingValue<bool>("macro_always_practice_fixes") && g.state != state::recording)) return;
 
     g.ignoreRecordAction = true;
     for (int i = 0; i < 4; i++) {
@@ -262,9 +273,35 @@ class $modify(BGLHook, GJBaseGameLayer) {
           return pl->resetLevel();
       }
 
-      if (g.previousFrame == frame && frame != 0 && g.macro.xdBotMacro)
+      if (g.previousFrame == frame && frame != 0 && g.macro.xdBotMacro && !stepTiming())
         return GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
 
+    }
+
+    // Step timing: everything happens at the start of the step, before
+    // physics, once per step counter value. Recording and playback share
+    // this exact point, so a macro plays back the way it was recorded.
+    if (g.state != state::none && stepTiming()) {
+      int frame = Global::getCurrentFrame();
+
+      if (frame != g.lastStepFrame) {
+        g.lastStepFrame = frame;
+        g.previousFrame = frame;
+
+        if (g.restart && !m_levelEndAnimationStarted) {
+          if ((m_levelSettings->m_platformerMode && g.state != state::none) || g.renderer.recording || g.renderer.recordingAudio)
+            return pl->resetLevelFromStart();
+          else
+            return pl->resetLevel();
+        }
+
+        if (g.state == state::recording)
+          stepRecording(frame);
+        else if (g.state == state::playing)
+          handlePlaying(frame);
+      }
+
+      return GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
 
     GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
@@ -290,7 +327,63 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
   }
 
-  void handleRecording(int frame) {
+  static bool stepTiming() {
+    auto& g = Global::get();
+    return g.macro.xdBotMacro && g.macro.progressFrames;
+  }
+
+  // Applies a click the player made (queued until this step) and records it.
+  void applyLiveInput(Global::PendingInput const& in, int frame) {
+    auto& g = Global::get();
+    bool hold = in.hold;
+    int button = in.button;
+    bool player2 = in.player2;
+    bool inverted = g.mod->getSavedValue<bool>("p2_input_mirror_inverted");
+
+    if (g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker)
+      GJBaseGameLayer::handleButton(inverted ? !hold : hold, button, !player2);
+
+    bool recordIt = !g.ignoreRecordAction && !m_player1->m_isDead;
+
+    GJBaseGameLayer::handleButton(hold, button, player2);
+
+    if (!m_levelSettings->m_twoPlayerMode)
+      player2 = false;
+
+    if (recordIt) {
+      g.macro.recordAction(frame, button, player2, hold);
+      if (g.p2mirror && m_gameState.m_isDualMode)
+        g.macro.recordAction(frame, button, !player2, inverted ? !hold : hold);
+    }
+  }
+
+  void stepRecording(int frame) {
+    auto& g = Global::get();
+
+    runDelayedInputs(frame);
+
+    bool hasPending = !g.pendingInputs.empty();
+
+    // Fix = state at the start of this step, before its clicks. One is saved
+    // on every step with a click (input fix) and at the frame fixes rate.
+    if (hasPending || !g.macro.inputs.empty()) {
+      bool due = g.macro.frameFixes.empty()
+        || 1.f / Global::getTPS() * (frame + g.deathOffset - g.macro.frameFixes.back().frame) >= 1.f / g.frameFixesLimit;
+
+      if ((hasPending || due) && (g.macro.frameFixes.empty() || g.macro.frameFixes.back().frame != frame + g.deathOffset))
+        g.macro.recordFrameFix(frame, m_player1, m_player2);
+    }
+
+    if (!hasPending) return;
+
+    std::vector<Global::PendingInput> pending;
+    pending.swap(g.pendingInputs);
+
+    for (auto const& in : pending)
+      applyLiveInput(in, frame);
+  }
+
+  void runDelayedInputs(int frame) {
     auto& g = Global::get();
 
     if (g.ignoreFrame != -1) {
@@ -333,6 +426,12 @@ class $modify(BGLHook, GJBaseGameLayer) {
         }
       }
     }
+  }
+
+  void handleRecording(int frame) {
+    auto& g = Global::get();
+
+    runDelayedInputs(frame);
 
     // Fixes are always recorded; the accuracy setting only picks what playback uses.
     if (g.macro.inputs.empty()) return;
@@ -474,7 +573,9 @@ class $modify(BGLHook, GJBaseGameLayer) {
   void handleButton(bool hold, int button, bool player2) {
     auto& g = Global::get();
 
-    if (g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker) {
+    bool queueIt = g.state == state::recording && stepTiming() && !g.creatingTrajectory && !g.ignoreRecordAction;
+
+    if (!queueIt && g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker) {
       GJBaseGameLayer::handleButton(g.mod->getSavedValue<bool>("p2_input_mirror_inverted") ? !hold : hold, button, !player2);
     }
 
@@ -506,6 +607,16 @@ class $modify(BGLHook, GJBaseGameLayer) {
     }
 
     if (g.state != state::recording) return GJBaseGameLayer::handleButton(hold, button, player2);
+
+    // Step timing: don't touch the player now; apply and record it at the
+    // start of the next step (stepRecording), like playback does.
+    if (queueIt) {
+      g.pendingInputs.push_back({ hold, button, player2 });
+      return;
+    }
+
+    if (stepTiming())
+      return GJBaseGameLayer::handleButton(hold, button, player2);
 
     bool recordIt = !g.ignoreRecordAction && !g.creatingTrajectory && !m_player1->m_isDead;
 

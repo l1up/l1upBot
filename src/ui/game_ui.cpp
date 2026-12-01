@@ -77,13 +77,13 @@ void Interface::updateLabels() {
     if (state == state::recording)
         labelText = "Recording";
 
-    if (labelText == "Recording" && state == state::recording && g.mod->getSavedValue<bool>("macro_hide_recording_label"))
+    if (labelText == "Recording" && state == state::recording && g.mod->getSettingValue<bool>("macro_hide_recording_label"))
         labelText = "";
 
-    if (labelText == "Playing" && state == state::playing && g.mod->getSavedValue<bool>("macro_hide_playing_label"))
+    if (labelText == "Playing" && state == state::playing && g.mod->getSettingValue<bool>("macro_hide_playing_label"))
         labelText = "";
 
-    if (g.renderer.recording && g.mod->getSavedValue<bool>("render_hide_labels")) {
+    if (g.renderer.recording && g.mod->getSettingValue<bool>("render_hide_labels")) {
         labelText = "";
         if (CCLabelBMFont* lbl = typeinfo_cast<CCLabelBMFont*>(pl->getChildByID("frame-label"_spr)))
             lbl->setString("");

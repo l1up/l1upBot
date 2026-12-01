@@ -81,6 +81,8 @@ class $modify(PlayLayer) {
     if (!cp) return PlayLayer::loadFromCheckpoint(cp);
 
     auto& g = Global::get();
+    g.pendingInputs.clear();
+    g.lastStepFrame = -1;
 
   if (g.mod->getSavedValue<bool>("autosave_checkpoint_enabled"))
     Macro::tryAutosave(m_level, cp);
@@ -102,7 +104,7 @@ class $modify(PlayLayer) {
       return;
     }
 
-    if ((g.state != state::recording && !Mod::get()->getSavedValue<bool>("macro_always_practice_fixes")))
+    if ((g.state != state::recording && !Mod::get()->getSettingValue<bool>("macro_always_practice_fixes")))
       return PlayLayer::loadFromCheckpoint(cp);
 
     if (!g.checkpoints.contains(cp)) return PlayLayer::loadFromCheckpoint(cp);
@@ -133,7 +135,7 @@ class $modify(PlayLayer) {
     PlayerPracticeFixes::applyData(this->m_player1, p1Data, false);
     PlayerPracticeFixes::applyData(this->m_player2, p2Data, true);
 
-    if (g.state != state::recording && g.mod->getSavedValue<bool>("macro_always_practice_fixes")) {
+    if (g.state != state::recording && g.mod->getSettingValue<bool>("macro_always_practice_fixes")) {
       this->m_player1->releaseButton(static_cast<PlayerButton>(1));
       this->m_player2->releaseButton(static_cast<PlayerButton>(1));
     }

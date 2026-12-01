@@ -40,8 +40,17 @@ public:
     // "deaths" in the file; bots that don't know it just ignore it.
     std::vector<int> deaths;
 
+    // Timing 2: frames are GD's physics step counter and inputs are applied at
+    // the start of their step, both when recording and playing. Older macros
+    // (timing 1) use the level-time based frames and keep playing that way.
+    bool progressFrames = false;
+
     void parseExtension(nlohmann::json::object_t obj) override {
         deaths.clear();
+        progressFrames = false;
+        if (auto t = obj.find("timing"); t != obj.end() && t->second.is_number_integer())
+            progressFrames = t->second.get<int>() >= 2;
+
         auto it = obj.find("deaths");
         if (it == obj.end() || !it->second.is_array()) return;
 
@@ -54,6 +63,7 @@ public:
     nlohmann::json::object_t saveExtension() const override {
         nlohmann::json::object_t obj;
         if (!deaths.empty()) obj["deaths"] = deaths;
+        if (progressFrames) obj["timing"] = 2;
         return obj;
     }
 
