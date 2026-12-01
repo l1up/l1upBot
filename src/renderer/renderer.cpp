@@ -100,16 +100,31 @@ class $modify(GJBaseGameLayer) {
         if ((!g.renderer.recording && !g.renderer.recordingAudio) || !pl) return;
         
         int frame = Global::getCurrentFrame();
+        int step = std::max(1, static_cast<int>(Global::getTPS() / g.renderer.fps));
+        bool dead = pl->m_player1->m_isDead;
 
-        if (g.renderer.recording && frame % static_cast<int>(Global::getTPS() / g.renderer.fps) == 0)
-            return g.renderer.handleRecording(pl, frame);
+        if (g.renderer.recording) {
+            // Death frames don't advance the frame counter, so handle them on time instead.
+            if (dead)
+                return g.renderer.handleDeadRecording(pl, frame, dt);
+
+            g.renderer.deadTime = 0.0;
+            if (frame % step == 0)
+                return g.renderer.handleRecording(pl, frame);
+            return;
+        }
 
         if (g.renderer.recordingAudio && !g.renderer.startedAudio) {
             return g.renderer.startAudio(pl);
         }
 
-        if (g.renderer.recordingAudio && frame % static_cast<int>(Global::getTPS() / g.renderer.fps) == 0)
-            return g.renderer.handleAudioRecording(pl, frame);
+        if (g.renderer.recordingAudio) {
+            if (dead && !g.renderer.dontRecordAudio && g.renderer.macroFinished())
+                return g.renderer.stopAudio();
+
+            if (frame % step == 0)
+                return g.renderer.handleAudioRecording(pl, frame);
+        }
     }
 };
 
@@ -279,6 +294,8 @@ void Renderer::start() {
     finishFrame = 0;
     pauseAttempts = 0;
     lastFrame_t = extra_t = 0;
+    deadTime = 0.0;
+    withMacro = !Global::get().macro.inputs.empty();
 
     if (!pl->m_levelEndAnimationStarted && pl->m_isPaused)
         Global::get().restart = true;
@@ -564,7 +581,7 @@ void Renderer::start() {
 
 void Renderer::stop(int frame) {
     renderedFrames.clear();
-    finishFrame = Global::getCurrentFrame();
+    finishFrame = Global::getCurrentFrame() + Global::get().deathOffset;
     pause = true;
     recording = false;
     timeAfter = 0.f;
@@ -719,16 +736,52 @@ void Renderer::captureFrame() {
     renderer.capture(lock, currentFrame, frameHasData);
 }
 int wa = 0;
+bool Renderer::macroFinished() {
+    auto& g = Global::get();
+    if (!withMacro) return false;
+    if (g.state != state::playing) return true;
+
+    return g.currentAction >= g.macro.inputs.size() && g.currentDeath >= g.macro.deaths.size();
+}
+
+void Renderer::handleDeadRecording(PlayLayer* pl, int frame, float dt) {
+    if (dontRender) return;
+
+    // Died with nothing left to play (macro over, or playback turned off): done.
+    if (macroFinished()) return stop(frame);
+
+    // Only Record Deaths macros keep filming through the death, so the video
+    // stays in step with the audio pass (which hears the respawn too).
+    if (Global::get().macro.deaths.empty()) return;
+
+    deadTime += dt;
+    double frameDt = 1.0 / static_cast<double>(fps);
+
+    if (deadTime + extra_t >= frameDt) {
+        extra_t = deadTime + extra_t - frameDt;
+        if (extra_t > frameDt) extra_t = 0.0;
+        deadTime = 0.0;
+        captureFrame();
+    }
+}
+
 void Renderer::handleRecording(PlayLayer* pl, int frame) {
-    if (!pl) stop(frame);
+    if (!pl) return stop(frame);
     isPlatformer = pl->m_levelSettings->m_platformerMode;
     if (dontRender || pl->m_player1->m_isDead) return;
 
     auto& g = Global::get();
-    if (renderedFrames.contains(frame) && frame > 10)
+
+    // Frames keep counting across Record Deaths restarts.
+    int macroFrame = frame + g.deathOffset;
+    if (renderedFrames.contains(macroFrame) && macroFrame > 10)
         return;
 
-    renderedFrames.insert(frame);
+    renderedFrames.insert(macroFrame);
+
+    // The level restarted (death respawn): its clock went back to 0.
+    if (pl->m_gameState.m_levelTime < lastFrame_t)
+        lastFrame_t = pl->m_gameState.m_levelTime;
 
     if (!pl->m_hasCompletedLevel || timeAfter < stopAfter) {
 
@@ -743,6 +796,7 @@ void Renderer::handleRecording(PlayLayer* pl, int frame) {
             extra_t = time - dt;
             lastFrame_t = pl->m_gameState.m_levelTime;
 
+            // Music restarts with each attempt, so sync it to this attempt's frame.
             int correctMusicTime = static_cast<int>((frame / static_cast<float>(Global::getTPS()) + pl->m_levelSettings->m_songOffset) * 1000);
             correctMusicTime += fmod->m_musicOffset;
 
@@ -825,7 +879,7 @@ void Renderer::handleAudioRecording(PlayLayer* pl, int frame) {
         return;
     }
 
-    if (finishFrame != 0 && frame >= finishFrame) {
+    if (finishFrame != 0 && frame + g.deathOffset >= finishFrame) {
         g.renderer.stopAudio();
         return;
     }

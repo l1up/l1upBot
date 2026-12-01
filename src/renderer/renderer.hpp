@@ -46,6 +46,8 @@ public:
     unsigned width, height;
     unsigned fps;
     double lastFrame_t, extra_t;
+    double deadTime = 0.0;
+    bool withMacro = false;
     int pauseAttempts = 0;
 
     MyRenderTexture renderer;
@@ -68,6 +70,8 @@ public:
     void startAudio(PlayLayer* pl);
 
     void stop(int frame = 0);
+    bool macroFinished();
+    void handleDeadRecording(PlayLayer* pl, int frame, float dt);
     void stopAudio();
 
     void handleRecording(PlayLayer* pl, int frame);

@@ -1,4 +1,5 @@
 #include "show_trajectory.hpp"
+#include <cfloat>
 
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -81,6 +82,17 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     PlayerData playerData = PlayerPracticeFixes::saveData(realPlayer);
     PlayerPracticeFixes::applyData(fakePlayer, playerData, false, true);
 
+    // Same size as the real player (mini, gamemode size), otherwise the line
+    // collides and the hitbox is drawn as a full-size cube.
+    fakePlayer->m_vehicleSize = realPlayer->m_vehicleSize;
+    fakePlayer->setScaleX(realPlayer->getScaleX());
+    fakePlayer->setScaleY(realPlayer->getScaleY());
+    fakePlayer->m_width = realPlayer->m_width;
+    fakePlayer->m_height = realPlayer->m_height;
+    fakePlayer->m_scaleX = realPlayer->m_scaleX;
+    fakePlayer->m_scaleY = realPlayer->m_scaleY;
+    fakePlayer->m_isObjectRectDirty = true;
+
     t.cancelTrajectory = false;
 
     // The real player may be moved in more than one sub-step per tick; copy
@@ -137,15 +149,97 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
 
 }
 
-void ShowTrajectory::drawPlayerHitbox(PlayerObject* player, CCDrawNode* drawNode) {
-    cocos2d::CCRect bigRect = player->GameObject::getObjectRect();
-    cocos2d::CCRect smallRect = player->GameObject::getObjectRect(0.3, 0.3);
+namespace {
 
-    std::vector<cocos2d::CCPoint> vertices = ShowTrajectory::getVertices(player, bigRect, t.deathRotation);
+    bool separatedOnAxes(const std::vector<cocos2d::CCPoint>& a, const std::vector<cocos2d::CCPoint>& b) {
+        for (size_t i = 0; i < a.size(); i++) {
+            cocos2d::CCPoint p1 = a[i];
+            cocos2d::CCPoint p2 = a[(i + 1) % a.size()];
+            cocos2d::CCPoint axis = ccp(p1.y - p2.y, p2.x - p1.x);
+            if (axis.x == 0.f && axis.y == 0.f) continue;
+
+            float minA = FLT_MAX, maxA = -FLT_MAX, minB = FLT_MAX, maxB = -FLT_MAX;
+            for (auto& v : a) { float d = v.x * axis.x + v.y * axis.y; minA = std::min(minA, d); maxA = std::max(maxA, d); }
+            for (auto& v : b) { float d = v.x * axis.x + v.y * axis.y; minB = std::min(minB, d); maxB = std::max(maxB, d); }
+
+            if (maxA <= minB || maxB <= minA) return true;
+        }
+        return false;
+    }
+
+    bool polygonsOverlap(const std::vector<cocos2d::CCPoint>& a, const std::vector<cocos2d::CCPoint>& b) {
+        return !separatedOnAxes(a, b) && !separatedOnAxes(b, a);
+    }
+
+    std::vector<cocos2d::CCPoint> rectCorners(const cocos2d::CCRect& r) {
+        return {
+            ccp(r.getMinX(), r.getMinY()), ccp(r.getMaxX(), r.getMinY()),
+            ccp(r.getMaxX(), r.getMaxY()), ccp(r.getMinX(), r.getMaxY())
+        };
+    }
+
+}
+
+bool ShowTrajectory::touchesHazard(PlayerObject* player, const std::vector<GameObject*>& hazards) {
+    if (hazards.empty()) return false;
+
+    player->m_isObjectRectDirty = true;
+    std::vector<cocos2d::CCPoint> playerBox = getVertices(player, player->GameObject::getObjectRect(), 0.f);
+
+    float minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
+    for (auto& v : playerBox) {
+        minX = std::min(minX, v.x); maxX = std::max(maxX, v.x);
+        minY = std::min(minY, v.y); maxY = std::max(maxY, v.y);
+    }
+    cocos2d::CCRect playerRect(minX, minY, maxX - minX, maxY - minY);
+
+    for (GameObject* obj : hazards) {
+        if (!obj) continue;
+
+        cocos2d::CCRect rect = obj->getObjectRect();
+        if (rect.size.width <= 0.f || rect.size.height <= 0.f) continue;
+        if (!playerRect.intersectsRect(rect)) continue;
+
+        // Rotated hazards: test their real rotated box, not the bounding rect.
+        float rot = std::fmod(std::abs(obj->getObjectRotation()), 90.f);
+        if (rot > 0.01f && rot < 89.99f) {
+            if (OBB2D* box = obj->getOrientedBox()) {
+                std::vector<cocos2d::CCPoint> corners(box->m_corners.begin(), box->m_corners.end());
+                if (!polygonsOverlap(playerBox, corners)) continue;
+            }
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+void ShowTrajectory::drawPlayerHitbox(PlayerObject* player, CCDrawNode* drawNode) {
+    // Outer box: what hazards hit. GD keeps it axis-aligned, it doesn't spin.
+    player->m_isObjectRectDirty = true;
+    cocos2d::CCRect bigRect = player->GameObject::getObjectRect();
+    std::vector<cocos2d::CCPoint> vertices = ShowTrajectory::getVertices(player, bigRect, 0.f);
     drawNode->drawPolygon(&vertices[0], 4, ccc4f(t.color2.r, t.color2.g, t.color2.b, 0.2f), 0.5, t.color2);
 
+    // Inner box: GD's own rotated box for the player (solid collisions).
+    ccColor4F innerFill = ccc4f(t.color3.r, t.color3.g, t.color3.b, 0.2f);
+    ccColor4F innerLine = ccc4f(t.color3.r, t.color3.g, t.color3.b, 0.55f);
+
+    if (OBB2D* box = player->getOrientedBox()) {
+        cocos2d::CCPoint corners[4] = { box->m_corners[0], box->m_corners[1], box->m_corners[2], box->m_corners[3] };
+        bool valid = false;
+        for (auto& c : corners) if (c.x != 0.f || c.y != 0.f) valid = true;
+
+        if (valid) {
+            drawNode->drawPolygon(corners, 4, innerFill, 0.35, innerLine);
+            return;
+        }
+    }
+
+    cocos2d::CCRect smallRect = player->GameObject::getObjectRect(0.3, 0.3);
     vertices = ShowTrajectory::getVertices(player, smallRect, t.deathRotation);
-    drawNode->drawPolygon(&vertices[0], 4, ccc4f(t.color3.r, t.color3.g, t.color3.b, 0.2f), 0.35, ccc4f(t.color3.r, t.color3.g, t.color3.b, 0.55f));
+    drawNode->drawPolygon(&vertices[0], 4, innerFill, 0.35, innerLine);
 }
 
 std::vector<cocos2d::CCPoint> ShowTrajectory::getVertices(PlayerObject* player, cocos2d::CCRect rect, float rotation) {
@@ -295,10 +389,11 @@ class $modify(PlayLayer) {
         m_objectLayer->addChild(t.trajectoryNode(), 500);
     }
 
-    // Runs before every other mod's destroyPlayer hook, so noclip / death
-    // indicator mods never see the trajectory's fake deaths.
+    // Runs before every other mod's destroyPlayer hook (even ones using
+    // Priority::First), so noclip / death indicator mods never see the
+    // trajectory's fake deaths from blocks. Hazards never get here at all.
     static void onModify(auto& self) {
-        (void)self.setHookPriority("PlayLayer::destroyPlayer", Priority::FirstPre);
+        (void)self.setHookPriority("PlayLayer::destroyPlayer", Priority::First - 1000000);
     }
 
     void destroyPlayer(PlayerObject * player, GameObject * gameObject) {
@@ -349,13 +444,21 @@ class $modify(GJBaseGameLayer) {
     void collisionCheckObjects(PlayerObject * p0, gd::vector<GameObject*>*objects, int p2, float p3) {
         if (t.creatingTrajectory) {
             std::vector<GameObject*> disabledObjects;
+            std::vector<GameObject*> hazards;
 
             for (const auto& obj : *objects) {
                 if (!obj) continue;
+                if (obj->m_isDisabled || obj->m_isDisabled2) continue;
 
-                if ((!objectTypes.contains(static_cast<int>(obj->m_objectType)) && !portalIDs.contains(obj->m_objectID)) || collectibleIDs.contains(obj->m_objectID)) {
-                    if (obj->m_isDisabled || obj->m_isDisabled2) continue;  
+                int type = static_cast<int>(obj->m_objectType);
+                bool hazard = type == static_cast<int>(GameObjectType::Hazard) || type == static_cast<int>(GameObjectType::AnimatedHazard);
 
+                // Hazards are checked by hand below, so GD never calls
+                // destroyPlayer for the fake player (noclip / death mods
+                // would count that as a death).
+                if (hazard) hazards.push_back(obj);
+
+                if (hazard || (!objectTypes.contains(type) && !portalIDs.contains(obj->m_objectID)) || collectibleIDs.contains(obj->m_objectID)) {
                     disabledObjects.push_back(obj);
                     obj->m_isDisabled = true;
                     obj->m_isDisabled2 = true;
@@ -371,7 +474,10 @@ class $modify(GJBaseGameLayer) {
                 obj->m_isDisabled2 = false;
             }
 
-            disabledObjects.clear();
+            if (!t.cancelTrajectory && ShowTrajectory::touchesHazard(p0, hazards)) {
+                t.deathRotation = p0->getRotation();
+                t.cancelTrajectory = true;
+            }
 
             return;
         }

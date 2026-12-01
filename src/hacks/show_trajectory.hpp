@@ -55,6 +55,8 @@ public:
 
     static void handlePortal(PlayerObject* player, int id);
 
+    static bool touchesHazard(PlayerObject* player, const std::vector<GameObject*>& hazards);
+
     static float tickDelta(PlayLayer* pl);
 
     static cocos2d::ccColor3B ccc3BFromccc4F(cocos2d::ccColor4F color) {
