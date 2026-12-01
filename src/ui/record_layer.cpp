@@ -165,6 +165,8 @@ void RecordLayer::toggleRecording(CCObject*) {
     if (Global::hasIncompatibleMods())
         return recording->toggle(true);
 
+    Macro::endContinue();
+
     if (g.state == state::playing) playing->toggle(false);
     g.state = g.state == state::recording ? state::none : state::recording;
 
@@ -187,11 +189,22 @@ void RecordLayer::toggleRecording(CCObject*) {
     g.lastAutoSaveMS = std::chrono::steady_clock::now();
 }
 
+void RecordLayer::onContinue(CCObject*) {
+    if (!Macro::startContinue()) return;
+
+    PauseLayer* pause = Global::getPauseLayer();
+    onClose(nullptr);
+
+    if (pause) pause->onResume(nullptr);
+}
+
 void RecordLayer::togglePlaying(CCObject*) {
     auto& g = Global::get();
 
     if (Global::hasIncompatibleMods())
         return playing->toggle(true);
+
+    Macro::endContinue();
 
     if (g.state == state::recording)
         recording->toggle(false);
@@ -659,6 +672,17 @@ bool RecordLayer::setup() {
         menu_selector(RecordLayer::openLoadMacro));
 
     btn->setPosition(ccp(-115, 34));
+    menu->addChild(btn);
+
+    btnSprite = ButtonSprite::create("Continue");
+    btnSprite->setScale(0.4f);
+
+    btn = CCMenuItemSpriteExtra::create(btnSprite,
+        this,
+        menu_selector(RecordLayer::onContinue));
+
+    btn->setPosition(ccp(-118, 69));
+    btn->setID("continue-button"_spr);
     menu->addChild(btn);
 
     btnSprite = ButtonSprite::create("Edit");

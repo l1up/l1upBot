@@ -88,6 +88,10 @@ public:
 
     static void togglePlaying();
 
+    static bool startContinue();
+    static void finishContinue(PlayLayer* pl);
+    static void endContinue();
+
     static void toggleRecording();
 
     static bool flipControls();

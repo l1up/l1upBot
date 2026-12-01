@@ -1,6 +1,7 @@
 #include "includes.hpp"
 
 #include "ui/record_layer.hpp"
+#include "ui/game_ui.hpp"
 #include "practice_fixes/practice_fixes.hpp"
 #include "hacks/layout_mode.hpp"
 
@@ -103,6 +104,7 @@ class $modify(PlayLayer) {
   bool init(GJGameLevel * level, bool b1, bool b2) {
     auto& g = Global::get();
     g.firstAttempt = true;  
+    Macro::endContinue();
 
     if (!PlayLayer::init(level, b1, b2)) return false;
 
@@ -140,6 +142,25 @@ class $modify(PlayLayer) {
     bool continueAfterDeath = g.deathRestart && !m_isPracticeMode && g.state != state::none
       && g.macro.xdBotMacro && g.currentDeath > 0 && g.currentDeath <= g.macro.deaths.size();
     g.deathRestart = false;
+
+    // Continue (normal mode): a death or restart while recording replays the
+    // macro up to where Continue left off, then goes back to recording.
+    if (!continueAfterDeath && g.continueSession && g.state == state::recording && !m_isPracticeMode) {
+      if (g.macro.inputs.size() > g.continueInputs) g.macro.inputs.resize(g.continueInputs);
+      if (g.macro.frameFixes.size() > g.continueFrameFixes) g.macro.frameFixes.resize(g.continueFrameFixes);
+      if (g.macro.deaths.size() > g.continueDeaths) g.macro.deaths.resize(g.continueDeaths);
+
+      g.continueSession = false;
+      g.state = state::playing;
+      g.continuing = true;
+      Macro::resetVariables();
+
+      if (g.layer) {
+        static_cast<RecordLayer*>(g.layer)->recording->toggle(false);
+        static_cast<RecordLayer*>(g.layer)->playing->toggle(true);
+      }
+      Interface::updateLabels();
+    }
 
     if (continueAfterDeath) {
       g.deathOffset = g.macro.deaths[g.currentDeath - 1];
@@ -324,7 +345,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
   void handlePlaying(int frame) {
     auto& g = Global::get();
-    if (m_levelEndAnimationStarted) return;
+    if (m_levelEndAnimationStarted) {
+      if (g.continuing) {
+        g.continuing = false;
+        Notification::create("The macro completes the level, nothing to continue", NotificationIcon::Info)->show();
+      }
+      return;
+    }
 
     if (m_player1->m_isDead) {
       m_player1->releaseAllButtons();
@@ -361,6 +388,12 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     g.respawnFrame = -1;
     m_fields->macroInput = false;
+
+    // Continue: macro done, hand over to recording.
+    if (g.continuing && g.currentAction >= g.macro.inputs.size() && g.currentDeath >= g.macro.deaths.size()) {
+      if (PlayLayer* pl = PlayLayer::get()) Macro::finishContinue(pl);
+      return;
+    }
 
     if (g.currentAction == g.macro.inputs.size()) {
       if (g.stopPlaying) {

@@ -323,6 +323,93 @@ void Macro::togglePlaying() {
     }
 }
 
+void Macro::endContinue() {
+    auto& g = Global::get();
+    g.continuing = false;
+    g.continueSession = false;
+}
+
+bool Macro::startContinue() {
+    auto& g = Global::get();
+    PlayLayer* pl = PlayLayer::get();
+
+    auto fail = [](char const* msg) {
+        Notification::create(msg, NotificationIcon::Warning)->show();
+        return false;
+    };
+
+    if (!pl) return fail("Open a level first");
+    if (g.macro.inputs.empty()) return fail("Load a macro first");
+    if (g.macro.botInfo.name != "xdBot") return fail("Continue only works with macros made with this bot");
+    if (pl->m_isPracticeMode && !g.macro.deaths.empty()) return fail("Macros with recorded deaths can't be continued in practice mode");
+    if (pl->m_levelEndAnimationStarted) return fail("Restart the level first");
+    if (Global::hasIncompatibleMods()) return false;
+
+    endContinue();
+
+    if (g.state != state::none) {
+        g.state = state::none;
+        Macro::resetVariables();
+        if (g.layer) {
+            static_cast<RecordLayer*>(g.layer)->recording->toggle(false);
+            static_cast<RecordLayer*>(g.layer)->playing->toggle(false);
+        }
+    }
+
+    // Start from the very beginning, not an old checkpoint.
+    if (pl->m_isPracticeMode) {
+        pl->removeAllCheckpoints();
+        g.checkpoints.clear();
+    }
+
+    Macro::togglePlaying();
+    if (g.state != state::playing) return false;
+
+    g.continuing = true;
+    Notification::create("Continuing macro...", NotificationIcon::Loading, 1.f)->show();
+    return true;
+}
+
+void Macro::finishContinue(PlayLayer* pl) {
+    auto& g = Global::get();
+    g.continuing = false;
+
+    Global::updatePitch(1.f);
+
+    // Practice: checkpoint right here, so dying brings you back to this point.
+    if (pl->m_isPracticeMode)
+        pl->markCheckpoint();
+
+    // Music ran at normal pitch during the fast part; put it where it belongs.
+    if (!pl->m_isPracticeMode) {
+        FMODAudioEngine* fmod = FMODAudioEngine::sharedEngine();
+        int frame = Global::getCurrentFrame();
+        int musicTime = static_cast<int>((frame / Global::getTPS() + pl->m_levelSettings->m_songOffset) * 1000.f) + fmod->m_musicOffset;
+        if (musicTime > 0) fmod->setMusicTimeMS(musicTime, true, 0);
+    }
+
+    g.state = state::recording;
+    Macro::resetVariables();
+
+    // Normal mode: on death / restart, the macro is replayed up to here again.
+    g.continueSession = true;
+    g.continueInputs = g.macro.inputs.size();
+    g.continueFrameFixes = g.macro.frameFixes.size();
+    g.continueDeaths = g.macro.deaths.size();
+
+    if (g.layer) {
+        static_cast<RecordLayer*>(g.layer)->playing->toggle(false);
+        static_cast<RecordLayer*>(g.layer)->recording->toggle(true);
+    }
+
+    Interface::updateLabels();
+
+    if (!pl->m_isPaused)
+        pl->pauseGame(false);
+
+    Notification::create("Macro finished, now recording", NotificationIcon::Success, 1.5f)->show();
+}
+
 void Macro::toggleRecording() {
     if (Global::hasIncompatibleMods()) return;
     

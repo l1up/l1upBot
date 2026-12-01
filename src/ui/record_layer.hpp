@@ -103,6 +103,7 @@ public:
 	void toggleRecording(CCObject*);
 
 	void togglePlaying(CCObject*);
+	void onContinue(CCObject*);
 
 	void toggleRender(CCObject* btn);
 

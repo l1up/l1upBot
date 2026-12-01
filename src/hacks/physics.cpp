@@ -84,6 +84,12 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         for (; done < ticks; done++) {
             GJBaseGameLayer::update(static_cast<float>(tick));
 
+            // Paused mid-frame (e.g. Continue finished): don't run past it.
+            if (static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this))->m_isPaused) {
+                g.leftOver = 0.0;
+                return;
+            }
+
             // Too slow to keep up: drop the rest instead of freezing the game.
             if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(33)) {
                 done++;
@@ -132,7 +138,8 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
         }
 
         float speed = effectiveSpeed();
-        Global::updatePitch(speed);
+        // No 10x chipmunk music while Continue fast-forwards.
+        Global::updatePitch(g.continuing ? 1.f : speed);
 
         if (speed != 1.f)
             g.safeMode = true;

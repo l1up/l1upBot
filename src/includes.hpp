@@ -140,6 +140,14 @@ public:
     size_t currentDeath = 0;
     bool deathRestart = false;
     bool forcingDeath = false;
+
+    // Continue: play the macro fast, then switch to recording at its end.
+    bool continuing = false;
+    bool continueSession = false;
+    size_t continueInputs = 0;
+    size_t continueFrameFixes = 0;
+    size_t continueDeaths = 0;
+    float continueSpeed = 10.f;
     int frameFixesLimit = 240;
     bool frameFixes = false;
     bool inputFixes = false;

@@ -250,6 +250,7 @@ void Global::updateSeed(bool isRestart) {
 
 float Global::getSpeed() {
   auto& g = Global::get();
+  if (g.continuing && g.state == state::playing) return g.continueSpeed;
   return g.speed > 0.f ? g.speed : 1.f;
 }
 
