@@ -213,7 +213,7 @@ void Global::updateSeed(bool isRestart) {
 
   auto& g = Global::get();
 
-  if (g.seedEnabled) {
+  if (g.seedEnabled && g.state != state::none) {
     PlayLayer* pl = PlayLayer::get();
     if (!pl) return;
 
@@ -251,6 +251,7 @@ void Global::updateSeed(bool isRestart) {
 float Global::getSpeed() {
   auto& g = Global::get();
   if (g.continuing && g.state == state::playing) return g.continueSpeed;
+  if (g.state == state::none) return 1.f;
   return g.speed > 0.f ? g.speed : 1.f;
 }
 
@@ -405,6 +406,9 @@ $execute{
   g.lockDelta = g.mod->getSavedValue<bool>("macro_lock_delta");
   g.realTime = g.mod->getSavedValue<bool>("macro_real_time");
   g.recordDeaths = g.mod->getSavedValue<bool>("macro_record_deaths");
+  if (!g.mod->hasSavedValue("macro_desync_check")) g.mod->setSavedValue("macro_desync_check", true);
+  g.desyncCheck = g.mod->getSavedValue<bool>("macro_desync_check");
+  g.noclipPlayback = g.mod->getSavedValue<bool>("macro_noclip_playback");
   g.tps = std::max(240.f, static_cast<float>(g.mod->getSavedValue<double>("macro_tps", 240.0)));
   g.speed = static_cast<float>(g.mod->getSavedValue<double>("macro_speed", 1.0));
   if (g.speed <= 0.f) g.speed = 1.f;

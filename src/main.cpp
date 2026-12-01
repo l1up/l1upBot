@@ -133,6 +133,7 @@ class $modify(PlayLayer) {
     Global::updateSeed(true);
 
     g.safeMode = false;
+    g.desyncWarned = false;
 
     if (g.layoutMode)
       g.safeMode = true;
@@ -333,7 +334,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
       }
     }
 
-    if (!g.frameFixes || g.macro.inputs.empty()) return;
+    // Fixes are always recorded; the accuracy setting only picks what playback uses.
+    if (g.macro.inputs.empty()) return;
 
     if (!g.macro.frameFixes.empty())
       if (1.f / Global::getTPS() * (frame + g.deathOffset - g.macro.frameFixes.back().frame) < 1.f / g.frameFixesLimit)
@@ -341,6 +343,65 @@ class $modify(BGLHook, GJBaseGameLayer) {
  
     g.macro.recordFrameFix(frame, m_player1, m_player2);
 
+  }
+
+  static void applyFixData(PlayerObject* player, gdr::FrameData const& data, bool platformer) {
+    if (data.pos.x != 0.f && data.pos.y != 0.f)
+      player->setPosition(data.pos);
+
+    if (data.rotate && data.rotation != 0.f)
+      player->setRotation(data.rotation);
+
+    if (data.hasVel) {
+      player->m_yVelocity = data.yVel;
+      if (platformer) player->m_platformerXVelocity = data.xVel;
+    }
+  }
+
+  // Every macro carries input fixes (one per press) and frame fixes; the
+  // accuracy setting picks which get applied. Vanilla applies none and can
+  // report where playback drifts from the recording instead.
+  void applyFixes(int macroFrame) {
+    auto& g = Global::get();
+    PlayLayer* pl = PlayLayer::get();
+    if (!pl || g.macro.frameFixes.empty()) return;
+
+    bool applyAll = g.frameFixes || g.continuing;
+    bool applyInputs = g.inputFixes && !applyAll;
+    bool check = g.desyncCheck && !applyAll && !g.desyncWarned;
+
+    static std::unordered_set<int> inputFrames;
+    static size_t cachedSize = SIZE_MAX;
+    if (applyInputs && cachedSize != g.macro.inputs.size()) {
+      inputFrames.clear();
+      for (auto& input : g.macro.inputs) inputFrames.insert(static_cast<int>(input.frame));
+      cachedSize = g.macro.inputs.size();
+    }
+
+    bool platformer = m_levelSettings->m_platformerMode;
+
+    while (g.currentFrameFix < g.macro.frameFixes.size() && macroFrame >= g.macro.frameFixes[g.currentFrameFix].frame) {
+      auto& fix = g.macro.frameFixes[g.currentFrameFix];
+      g.currentFrameFix++;
+
+      if (applyAll || (applyInputs && inputFrames.contains(fix.frame))) {
+        applyFixData(m_player1, fix.p1, platformer);
+        if (m_gameState.m_isDualMode)
+          applyFixData(m_player2, fix.p2, platformer);
+        continue;
+      }
+
+      if (!check || g.desyncWarned || fix.frame != macroFrame) continue;
+      if (fix.p1.pos.x == 0.f || fix.p1.pos.y == 0.f) continue;
+
+      float off = ccpDistance(m_player1->getPosition(), fix.p1.pos);
+      if (off > 0.5f) {
+        g.desyncWarned = true;
+        float percent = pl->getCurrentPercent();
+        log::info("Desync at frame {} ({:.2f}%), off by {:.3f}", fix.frame, percent, off);
+        Notification::create(fmt::format("Desynced at {:.1f}% (off by {:.2f})", percent, off), NotificationIcon::Warning, 2.f)->show();
+      }
+    }
   }
 
   void handlePlaying(int frame) {
@@ -369,6 +430,10 @@ class $modify(BGLHook, GJBaseGameLayer) {
       g.forcingDeath = false;
       if (m_player1->m_isDead) return;
     }
+
+    // Fixes for this frame go first: they were recorded right before that
+    // frame's presses, and restoring velocity after a press would undo it.
+    applyFixes(macroFrame);
 
     m_fields->macroInput = true;
 
@@ -402,34 +467,6 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
         return;
       }
-    }
-
-    if ((!g.frameFixes && !g.inputFixes) || !PlayLayer::get()) return;
-
-    while (g.currentFrameFix < g.macro.frameFixes.size() && macroFrame >= g.macro.frameFixes[g.currentFrameFix].frame) {
-      auto& fix = g.macro.frameFixes[g.currentFrameFix];
-
-      PlayerObject* p1 = m_player1;
-      PlayerObject* p2 = m_player2;
-
-      cocos2d::CCPoint pos1 = p1->getPosition();
-      cocos2d::CCPoint pos2 = p2->getPosition();
-
-      if (fix.p1.pos.x != 0.f && fix.p1.pos.y != 0.f)
-        p1->setPosition(fix.p1.pos);
-        
-      if (fix.p1.rotate && fix.p1.rotation != 0.f)
-        p1->setRotation(fix.p1.rotation);
-
-      if (m_gameState.m_isDualMode) {
-        if (fix.p2.pos.x != 0.f && fix.p2.pos.y != 0.f)
-          p2->setPosition(fix.p2.pos);
-
-        if (fix.p2.rotate && fix.p2.rotation != 0.f)
-          p2->setRotation(fix.p2.rotation);
-      }
-
-      g.currentFrameFix++;
     }
 
   }
@@ -470,7 +507,10 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     if (g.state != state::recording) return GJBaseGameLayer::handleButton(hold, button, player2);
 
-    if (g.inputFixes)
+    bool recordIt = !g.ignoreRecordAction && !g.creatingTrajectory && !m_player1->m_isDead;
+
+    // Input fix: state right before the press (always recorded).
+    if (recordIt)
       g.macro.recordFrameFix(frame, m_player1, m_player2);
 
     GJBaseGameLayer::handleButton(hold, button, player2);
@@ -478,7 +518,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     if (!m_levelSettings->m_twoPlayerMode)
       player2 = false;
 
-    if (!g.ignoreRecordAction && !g.creatingTrajectory && !m_player1->m_isDead) {
+    if (recordIt) {
       g.macro.recordAction(frame, button, player2, hold);
       if (g.p2mirror && m_gameState.m_isDualMode)
         g.macro.recordAction(frame, button, !player2, g.mod->getSavedValue<bool>("p2_input_mirror_inverted") ? !hold : hold);

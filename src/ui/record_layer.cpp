@@ -17,7 +17,8 @@ const std::vector<std::vector<RecordSetting>> settings {
 		{ "Speed:", "macro_speed", InputType::Speed, 0.4f },
 		{ "Lock Delta:", "macro_lock_delta", InputType::None },
 		{ "Real Time:", "macro_real_time", InputType::None },
-		{ "Record Deaths:", "macro_record_deaths", InputType::None }
+		{ "Record Deaths:", "macro_record_deaths", InputType::None },
+		{ "Playback Noclip:", "macro_noclip_playback", InputType::None }
 	},
 	{
 		{ "Seed:", "macro_seed_enabled", InputType::Seed, 0.4f },
@@ -42,7 +43,8 @@ const std::vector<std::vector<RecordSetting>> settings {
 		{ "Input Mirror:", "p2_input_mirror", InputType::Settings, 0.325f, menu_selector(MirrorSettingsLayer::open) },
 		{ "Ignore inputs:", "macro_ignore_inputs", InputType::None },
 		{ "Show Frame Label:", "macro_show_frame_label", InputType::None },
-		{ "Enable Auto Saving:", "macro_auto_save", InputType::Autosave }
+		{ "Enable Auto Saving:", "macro_auto_save", InputType::Autosave },
+		{ "Desync Check:", "macro_desync_check", InputType::None }
 		// { "Auto Stop Playing:", "macro_auto_stop_playing", InputType::None }
 	}
 };
@@ -354,6 +356,8 @@ void RecordLayer::toggleSetting(CCObject* obj) {
     if (id == "macro_lock_delta") { g.lockDelta = value; g.leftOver = 0.0; }
     if (id == "macro_real_time") { g.realTime = value; g.leftOver = 0.0; }
     if (id == "macro_record_deaths") g.recordDeaths = value;
+    if (id == "macro_noclip_playback") g.noclipPlayback = value;
+    if (id == "macro_desync_check") g.desyncCheck = value;
     if (id == "p2_input_mirror") g.p2mirror = value;
     if (id == "autoclicker_enabled") g.autoclicker = value;
     if (id == "macro_auto_save") g.autosaveEnabled = value;

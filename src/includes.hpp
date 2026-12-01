@@ -148,6 +148,10 @@ public:
     size_t continueFrameFixes = 0;
     size_t continueDeaths = 0;
     float continueSpeed = 10.f;
+
+    bool noclipPlayback = false;
+    bool desyncCheck = true;
+    bool desyncWarned = false;
     int frameFixesLimit = 240;
     bool frameFixes = false;
     bool inputFixes = false;

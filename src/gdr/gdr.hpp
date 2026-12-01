@@ -42,6 +42,11 @@ namespace gdr {
 		cocos2d::CCPoint pos = { 0.f, 0.f };
 		float rotation = 0.f;
 		bool rotate = true;
+		// Velocity at that moment (newer macros only), so a fix restores
+		// where the player is going, not just where it is.
+		bool hasVel = false;
+		double yVel = 0.0;
+		double xVel = 0.0;
 	};
 
 	struct FrameFix {
@@ -238,6 +243,12 @@ namespace gdr {
 					if (frameFixJson["p1"].contains("r") && rotation)
 						frameFix.p1.rotation = frameFixJson["p1"]["r"];
 
+					if (frameFixJson["p1"].contains("vy")) {
+						frameFix.p1.hasVel = true;
+						frameFix.p1.yVel = frameFixJson["p1"]["vy"].get<double>();
+						if (frameFixJson["p1"].contains("vx")) frameFix.p1.xVel = frameFixJson["p1"]["vx"].get<double>();
+					}
+
 					if (frameFixJson.contains("p2")) {
 						if (frameFixJson["p2"].contains("x"))
 							frameFix.p2.pos.x = frameFixJson["p2"]["x"];
@@ -247,6 +258,12 @@ namespace gdr {
 
 						if (frameFixJson["p2"].contains("r") && rotation)
 							frameFix.p2.rotation = frameFixJson["p2"]["r"];
+
+						if (frameFixJson["p2"].contains("vy")) {
+							frameFix.p2.hasVel = true;
+							frameFix.p2.yVel = frameFixJson["p2"]["vy"].get<double>();
+							if (frameFixJson["p2"].contains("vx")) frameFix.p2.xVel = frameFixJson["p2"]["vx"].get<double>();
+						}
 					}
 				} else continue;
 
@@ -291,10 +308,18 @@ namespace gdr {
 				if (frameFix.p1.pos.x != 0.f) p1Json["x"] = frameFix.p1.pos.x;
 				if (frameFix.p1.pos.y != 0.f) p1Json["y"] = frameFix.p1.pos.y;
 				if (frameFix.p1.rotation != 0.f) p1Json["r"] = frameFix.p1.rotation;
+				if (frameFix.p1.hasVel) {
+					p1Json["vy"] = frameFix.p1.yVel;
+					if (frameFix.p1.xVel != 0.0) p1Json["vx"] = frameFix.p1.xVel;
+				}
 
 				if (frameFix.p2.pos.x != 0.f) p2Json["x"] = frameFix.p2.pos.x;
 				if (frameFix.p2.pos.y != 0.f) p2Json["y"] = frameFix.p2.pos.y;
 				if (frameFix.p2.rotation != 0.f) p2Json["r"] = frameFix.p2.rotation;
+				if (frameFix.p2.hasVel) {
+					p2Json["vy"] = frameFix.p2.yVel;
+					if (frameFix.p2.xVel != 0.0) p2Json["vx"] = frameFix.p2.xVel;
+				}
 
 				if (p1Json.empty() && p2Json.empty()) continue;
 

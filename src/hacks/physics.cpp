@@ -45,9 +45,11 @@ namespace {
         return pl && static_cast<GJBaseGameLayer*>(pl) == layer;
     }
 
+    // Only while recording or playing a macro; otherwise the game is vanilla.
     bool bypassActive() {
         auto& g = Global::get();
-        return g.lockDelta || Global::getTPS() != 240.f;
+        if (g.state == state::none) return false;
+        return g.lockDelta || g.continuing || Global::getTPS() != 240.f;
     }
 
 }
@@ -63,7 +65,7 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         double tick = 1.0 / Global::getTPS();
 
         // Lock Delta without Real Time: one tick per rendered frame.
-        if (g.lockDelta && !g.realTime) {
+        if (g.lockDelta && !g.realTime && !g.continuing) {
             g.leftOver = 0.0;
             return GJBaseGameLayer::update(static_cast<float>(tick));
         }
@@ -137,7 +139,7 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
             return CCScheduler::update(dt);
         }
 
-        float speed = effectiveSpeed();
+        float speed = g.state == state::none ? 1.f : effectiveSpeed();
         // No 10x chipmunk music while Continue fast-forwards.
         Global::updatePitch(g.continuing ? 1.f : speed);
 

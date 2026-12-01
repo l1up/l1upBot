@@ -32,8 +32,23 @@ namespace {
 
 class $modify(RecordDeathsPL, PlayLayer) {
 
+    // Early, so Playback Noclip blocks deaths before other mods count them.
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("PlayLayer::destroyPlayer", Priority::First - 1000);
+    }
+
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         auto& g = Global::get();
+
+        // Playback Noclip: ignore deaths while a macro plays. Recorded deaths
+        // still happen (they're forced at their frame), and GD's anticheat
+        // spike still goes through.
+        if (g.noclipPlayback && g.state == state::playing && !g.forcingDeath && !g.creatingTrajectory
+            && object != m_anticheatSpike && (player == m_player1 || player == m_player2)) {
+            g.safeMode = true;
+            return;
+        }
+
         bool wasDead = m_player1 && m_player1->m_isDead;
 
         PlayLayer::destroyPlayer(player, object);

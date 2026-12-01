@@ -31,11 +31,15 @@ void Macro::recordFrameFix(int frame, PlayerObject* p1, PlayerObject* p2) {
     while (p2Rotation < 0 || p2Rotation > 360)
       p2Rotation += p2Rotation < 0 ? 360.f : -360.f;
 
-    Global::get().macro.frameFixes.push_back({
-      frame + Global::get().deathOffset,
-      { p1->getPosition(), p1Rotation },
-      { p2->getPosition(), p2Rotation }
-    });
+    gdr::FrameData d1 { p1->getPosition(), p1Rotation };
+    gdr::FrameData d2 { p2->getPosition(), p2Rotation };
+    d1.hasVel = d2.hasVel = true;
+    d1.yVel = p1->m_yVelocity;
+    d2.yVel = p2->m_yVelocity;
+    d1.xVel = p1->m_platformerXVelocity;
+    d2.xVel = p2->m_platformerXVelocity;
+
+    Global::get().macro.frameFixes.push_back({ frame + Global::get().deathOffset, d1, d2 });
 }
 
 bool Macro::flipControls() {
@@ -366,7 +370,11 @@ bool Macro::startContinue() {
     if (g.state != state::playing) return false;
 
     g.continuing = true;
-    Notification::create("Continuing macro...", NotificationIcon::Loading, 1.f)->show();
+    // Fix data makes the fast-forward land exactly where the recording ended.
+    if (g.macro.frameFixes.empty())
+        Notification::create("Continuing (old macro without fix data, may drift)", NotificationIcon::Warning, 2.f)->show();
+    else
+        Notification::create("Continuing macro...", NotificationIcon::Loading, 1.f)->show();
     return true;
 }
 
