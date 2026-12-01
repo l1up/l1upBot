@@ -340,12 +340,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
     bool player2 = in.player2;
     bool inverted = g.mod->getSavedValue<bool>("p2_input_mirror_inverted");
 
-    if (g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker)
-      GJBaseGameLayer::handleButton(inverted ? !hold : hold, button, !player2);
-
     bool recordIt = !g.ignoreRecordAction && !m_player1->m_isDead;
 
+    g.applyingLive = true;
+    if (g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker)
+      GJBaseGameLayer::handleButton(inverted ? !hold : hold, button, !player2);
     GJBaseGameLayer::handleButton(hold, button, player2);
+    g.applyingLive = false;
 
     if (!m_levelSettings->m_twoPlayerMode)
       player2 = false;
@@ -572,6 +573,11 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
   void handleButton(bool hold, int button, bool player2) {
     auto& g = Global::get();
+
+    // A queued click being applied by stepRecording: straight to the game,
+    // no queueing, mirroring or recording (stepRecording does those itself).
+    if (g.applyingLive)
+      return GJBaseGameLayer::handleButton(hold, button, player2);
 
     bool queueIt = g.state == state::recording && stepTiming() && !g.creatingTrajectory && !g.ignoreRecordAction;
 

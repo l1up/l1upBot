@@ -156,6 +156,7 @@ public:
     struct PendingInput { bool hold; int button; bool player2; };
     std::vector<PendingInput> pendingInputs;
     int lastStepFrame = -1;
+    bool applyingLive = false;
 
     bool noclipPlayback = false;
     bool desyncCheck = true;
