@@ -22,6 +22,10 @@ class $modify(CCKeyboardDispatcher) {
   
     auto& g = Global::get();
 
+    // A text input whose screen closed while it was focused would keep eating
+    // keys; let go of it before this key is handled.
+    Global::releaseInputFocus(true);
+
     int keyInt = static_cast<int>(key);
     if (g.allKeybinds.contains(keyInt) && !isKeyRepeat) {
       for (size_t i = 0; i < 6; i++) {

@@ -45,6 +45,31 @@ namespace {
         return pl && static_cast<GJBaseGameLayer*>(pl) == layer;
     }
 
+    // GD 2.208 has a "Click Between Steps" option: a click that lands in the
+    // second half of a step makes the game split that step in two. A macro
+    // only stores whole steps, so a recording made with the option on would
+    // contain split steps that playback never reproduces. While a macro is
+    // recording or playing, both run whole steps; the option is put back after.
+    void pinWholeSteps(GJBaseGameLayer* layer) {
+        auto& g = Global::get();
+
+        if (g.state != state::none) {
+            if (g.pinnedLayer != layer) {
+                g.pinnedLayer = layer;
+                g.savedClickBetween = layer->m_clickBetweenSteps;
+                geode::log::info(
+                    "Click Between Steps was {}, Click On Steps is {}; running whole steps while a macro is active",
+                    layer->m_clickBetweenSteps ? "on" : "off",
+                    layer->m_clickOnSteps ? "on" : "off");
+            }
+            layer->m_clickBetweenSteps = false;
+        }
+        else if (g.pinnedLayer) {
+            if (g.pinnedLayer == layer) layer->m_clickBetweenSteps = g.savedClickBetween;
+            g.pinnedLayer = nullptr;
+        }
+    }
+
     // Only while recording or playing a macro; otherwise the game is vanilla.
     bool bypassActive() {
         auto& g = Global::get();
@@ -58,6 +83,8 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
 
     void update(float dt) {
         auto& g = Global::get();
+
+        if (isPlayLayer(this)) pinWholeSteps(this);
 
         if (!isPlayLayer(this) || !bypassActive())
             return GJBaseGameLayer::update(dt);
@@ -141,6 +168,10 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
 
     void update(float dt) {
         auto& g = Global::get();
+
+        // Runs every frame, in menus too: a focused text input whose screen
+        // closed must not keep the keyboard.
+        Global::releaseInputFocus(true);
 
         // The renderer drives time itself.
         if (g.renderer.recording || g.renderer.recordingAudio || !PlayLayer::get()) {

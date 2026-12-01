@@ -59,6 +59,7 @@ public:
 	CCTextInputNode* frameOffsetInput = nullptr;
 
 	void onAccuracy(CCObject*);
+	void onAccuracyInfo(CCObject*);
 	void updateFrameOffsetWarning();
 	CCTextInputNode* speedInput = nullptr;
 

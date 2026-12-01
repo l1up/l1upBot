@@ -130,6 +130,9 @@ void RecordLayer::onClose(CCObject*) {
 
     Global::get().layer = nullptr;
 
+    // Closing with a text input still focused must not leave it holding the keyboard.
+    Global::releaseInputFocus(false);
+
     this->setKeypadEnabled(false);
     this->setTouchEnabled(false);
     this->removeFromParentAndCleanup(true);
@@ -183,9 +186,30 @@ void RecordLayer::updateFrameOffsetWarning() {
 
 void RecordLayer::onAccuracy(CCObject*) {
     auto& g = Global::get();
-    std::string next = g.frameFixes ? "Vanilla" : (g.inputFixes ? "Frame Fixes" : "Input Fixes");
+    // Vanilla -> Frame Fixes -> Input Fixes -> Vanilla
+    std::string next = g.frameFixes ? "Input Fixes" : (g.inputFixes ? "Vanilla" : "Frame Fixes");
     Global::setAccuracy(next);
     goToSettingsPage(g.currentPage);
+}
+
+void RecordLayer::onAccuracyInfo(CCObject*) {
+    FLAlertLayer::create(
+        nullptr,
+        "Accuracy",
+        "<cg>Vanilla</c>\n"
+        "Plays back only your clicks and corrects nothing, so the macro is exactly as accurate as the recording was. Desync Check tells you when a run drifts.\n\n"
+        "<cy>Frame Fixes</c>\n"
+        "Also puts the player back at the recorded position and speed many times a second (see the Frame Fixes limit setting). It keeps a drifting run on track, but it is a correction and not the game's real physics.\n\n"
+        "<cl>Input Fixes</c>\n"
+        "The same correction, but only at each click: the player is put back at the recorded state right as a press or release happens.\n\n"
+        "Every macro stores the data for all three, so you can switch modes after recording.",
+        "OK",
+        nullptr,
+        420.f,
+        true,
+        240.f,
+        1.f
+    )->show();
 }
 
 void RecordLayer::onContinue(CCObject*) {
@@ -981,6 +1005,15 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
 
         nodes.push_back(static_cast<CCNode*>(btn));
         menu->addChild(btn);
+
+        CCSprite* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
+        infoSpr->setScale(0.45f);
+        CCMenuItemSpriteExtra* infoBtn = CCMenuItemSpriteExtra::create(infoSpr, this, menu_selector(RecordLayer::onAccuracyInfo));
+        infoBtn->setPosition(ccp(193, yPos));
+        infoBtn->setID("accuracy-info-button"_spr);
+
+        nodes.push_back(static_cast<CCNode*>(infoBtn));
+        menu->addChild(infoBtn);
         return;
     }
 

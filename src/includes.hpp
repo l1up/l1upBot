@@ -54,6 +54,12 @@ public:
     static float getSpeed();
     static void setAccuracy(std::string const& mode);
 
+    // The text input that currently holds the keyboard. Kept alive so it can be
+    // released if its screen goes away while it is still focused.
+    CCTextInputNode* focusedInput = nullptr;
+    static void setFocusedInput(CCTextInputNode* node);
+    static void releaseInputFocus(bool onlyIfStale);
+
     static void setTPS(float tps);
 
     static void updatePitch(float value);

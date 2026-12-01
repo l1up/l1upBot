@@ -15,7 +15,51 @@ class $modify(CCTextInputNode) {
 
         return CCTextInputNode::ccTouchBegan(v1, v2);
     }
+
+    // Remember which input has the keyboard, so a screen that closes while an
+    // input is still focused can't leave the keyboard stuck on it.
+    bool onTextFieldAttachWithIME(cocos2d::CCTextFieldTTF * field) {
+        bool result = CCTextInputNode::onTextFieldAttachWithIME(field);
+        Global::setFocusedInput(this);
+        return result;
+    }
+
+    bool onTextFieldDetachWithIME(cocos2d::CCTextFieldTTF * field) {
+        bool result = CCTextInputNode::onTextFieldDetachWithIME(field);
+        if (Global::get().focusedInput == this) Global::setFocusedInput(nullptr);
+        return result;
+    }
 };
+
+void Global::setFocusedInput(CCTextInputNode* node) {
+  auto& g = Global::get();
+  if (g.focusedInput == node) return;
+
+  if (node) node->retain();
+  CCTextInputNode* old = g.focusedInput;
+  g.focusedInput = node;
+  if (old) old->release();
+}
+
+// onlyIfStale: only when the focused input is no longer on screen (its popup
+// was closed or replaced while it was still typing).
+void Global::releaseInputFocus(bool onlyIfStale) {
+  auto& g = Global::get();
+  CCTextInputNode* node = g.focusedInput;
+  if (!node) return;
+  if (onlyIfStale && node->isRunning()) return;
+
+  g.focusedInput = nullptr;
+
+  // Its owner may already be gone, so no callbacks into it.
+  node->setDelegate(nullptr);
+  node->detachWithIME();
+  node->onClickTrackNode(false);
+  node->release();
+
+  if (onlyIfStale)
+    geode::log::info("Released the keyboard from a text input that was closed while focused");
+}
 
 struct IncompatibleSetting {
   std::string ID;
@@ -265,7 +309,7 @@ void Global::updateSeed(bool isRestart) {
 void Global::setAccuracy(std::string const& mode) {
   auto& g = Global::get();
   std::string value = mode;
-  if (value != "Vanilla" && value != "Input Fixes" && value != "Frame Fixes") value = "Frame Fixes";
+  if (value != "Vanilla" && value != "Input Fixes" && value != "Frame Fixes") value = "Vanilla";
 
   g.frameFixes = value == "Frame Fixes";
   g.inputFixes = value == "Input Fixes";
@@ -457,7 +501,7 @@ $execute{
   if (g.speed <= 0.f) g.speed = 1.f;
   g.stopPlaying = g.mod->getSettingValue<bool>("auto_stop_playing");
 
-  Global::setAccuracy(g.mod->getSavedValue<std::string>("macro_accuracy", "Frame Fixes"));
+  Global::setAccuracy(g.mod->getSavedValue<std::string>("macro_accuracy", "Vanilla"));
 
   g.macro.author = "N/A";
   g.macro.description = "N/A";
