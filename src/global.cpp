@@ -170,11 +170,19 @@ int Global::getCurrentFrame(bool editor) {
   int frame;
   // levelTime = pl->m_gameState.m_levelTime;
 
-  if ((!g.macro.xdBotMacro && g.state == state::playing) || (g.macro.xdBotMacro && g.macro.progressFrames)) {
+  if (!g.macro.xdBotMacro && g.state == state::playing) {
     frame = pl->m_gameState.m_currentProgress;
   }
   else {
-    frame = static_cast<int>(pl->m_gameState.m_levelTime * getTPS());
+    double raw = pl->m_gameState.m_levelTime * getTPS();
+
+    // Step timing: level time is a running sum of floats, so a tick boundary can
+    // land a hair under its integer (7.9999999 instead of 8) and flip the frame.
+    // Snap anything within a millionth of a tick to the tick it belongs to.
+    double nearest = std::nearbyint(raw);
+    bool snap = g.macro.xdBotMacro && g.macro.progressFrames && std::abs(raw - nearest) < 1e-6;
+
+    frame = static_cast<int>(snap ? nearest : raw);
     frame++;
   }
 
@@ -213,11 +221,17 @@ void Global::updateSeed(bool isRestart) {
 
   auto& g = Global::get();
 
-  if (g.seedEnabled && g.state != state::none) {
+  // Macros recorded with step timing carry their own seed; older ones use the setting.
+  bool ownSeed = g.macro.xdBotMacro && g.macro.progressFrames;
+  bool useSeed = ownSeed ? g.macro.seeded : g.seedEnabled;
+
+  if (useSeed && g.state != state::none) {
     PlayLayer* pl = PlayLayer::get();
     if (!pl) return;
 
-    unsigned long long ull = std::stoull(g.mod->getSavedValue<std::string>("macro_seed"), nullptr, 0);
+    unsigned long long ull = ownSeed
+      ? g.macro.seedValue
+      : std::stoull(g.mod->getSavedValue<std::string>("macro_seed"), nullptr, 0);
     uintptr_t seed = static_cast<uintptr_t>(ull);
     int finalSeed;
 

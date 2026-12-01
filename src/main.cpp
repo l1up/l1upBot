@@ -1,3 +1,4 @@
+#include <climits>
 #include "includes.hpp"
 
 #include "ui/record_layer.hpp"
@@ -201,6 +202,12 @@ class $modify(PlayLayer) {
       g.checkpoints.clear();
       g.macro.progressFrames = true;
 
+      // The macro keeps the seed it's recorded with.
+      g.macro.seeded = g.seedEnabled;
+      g.macro.seedValue = 0;
+      if (g.seedEnabled)
+        g.macro.seedValue = std::stoull(g.mod->getSavedValue<std::string>("macro_seed"), nullptr, 0);
+
       g.macro.framerate = Global::getTPS();
       if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
 
@@ -368,8 +375,9 @@ class $modify(BGLHook, GJBaseGameLayer) {
     // Fix = state at the start of this step, before its clicks. One is saved
     // on every step with a click (input fix) and at the frame fixes rate.
     if (hasPending || !g.macro.inputs.empty()) {
+      // Whole ticks since the last fix, compared without float rounding.
       bool due = g.macro.frameFixes.empty()
-        || 1.f / Global::getTPS() * (frame + g.deathOffset - g.macro.frameFixes.back().frame) >= 1.f / g.frameFixesLimit;
+        || static_cast<double>(frame + g.deathOffset - g.macro.frameFixes.back().frame) * g.frameFixesLimit + 1e-6 >= Global::getTPS();
 
       if ((hasPending || due) && (g.macro.frameFixes.empty() || g.macro.frameFixes.back().frame != frame + g.deathOffset))
         g.macro.recordFrameFix(frame, m_player1, m_player2);
@@ -470,21 +478,26 @@ class $modify(BGLHook, GJBaseGameLayer) {
     bool applyInputs = g.inputFixes && !applyAll;
     bool check = g.desyncCheck && !applyAll && !g.desyncWarned;
 
-    static std::unordered_set<int> inputFrames;
-    static size_t cachedSize = SIZE_MAX;
-    if (applyInputs && cachedSize != g.macro.inputs.size()) {
-      inputFrames.clear();
-      for (auto& input : g.macro.inputs) inputFrames.insert(static_cast<int>(input.frame));
-      cachedSize = g.macro.inputs.size();
-    }
+    // Inputs are stored in frame order, so "does this frame have an input" is a lookup.
+    auto hasInputAt = [&](int frame) {
+      auto it = std::lower_bound(g.macro.inputs.begin(), g.macro.inputs.end(), frame,
+        [](auto const& input, int f) { return static_cast<int>(input.frame) < f; });
+      return it != g.macro.inputs.end() && static_cast<int>(it->frame) == frame;
+    };
 
     bool platformer = m_levelSettings->m_platformerMode;
+
+    // First step after a checkpoint load: fixes from before it describe a state that
+    // is already restored; applying the newest of them would drag the player back.
+    int minFixFrame = (macroFrame == g.respawnFrame) ? g.respawnFrame : INT_MIN;
 
     while (g.currentFrameFix < g.macro.frameFixes.size() && macroFrame >= g.macro.frameFixes[g.currentFrameFix].frame) {
       auto& fix = g.macro.frameFixes[g.currentFrameFix];
       g.currentFrameFix++;
 
-      if (applyAll || (applyInputs && inputFrames.contains(fix.frame))) {
+      if (static_cast<int>(fix.frame) < minFixFrame) continue;
+
+      if (applyAll || (applyInputs && hasInputAt(static_cast<int>(fix.frame)))) {
         applyFixData(m_player1, fix.p1, platformer);
         if (m_gameState.m_isDualMode)
           applyFixData(m_player2, fix.p2, platformer);
@@ -540,7 +553,12 @@ class $modify(BGLHook, GJBaseGameLayer) {
     while (g.currentAction < g.macro.inputs.size() && macroFrame >= g.macro.inputs[g.currentAction].frame) {
       auto input = g.macro.inputs[g.currentAction];
 
-      if (frame != g.respawnFrame) {
+      // First step after loading a checkpoint: inputs from before it are already part
+      // of the saved state, so they're skipped. Step timing applies a frame's inputs
+      // at the start of its step, so inputs ON the checkpoint's frame still run.
+      bool stale = frame == g.respawnFrame && (!stepTiming() || static_cast<int>(input.frame) < g.respawnFrame);
+
+      if (!stale) {
         if (Macro::flipControls())
           input.player2 = !input.player2;
 

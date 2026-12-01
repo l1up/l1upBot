@@ -45,11 +45,22 @@ public:
     // (timing 1) use the level-time based frames and keep playing that way.
     bool progressFrames = false;
 
+    // The random seed the macro was recorded with (Seed setting at that time).
+    // Playback uses it, so a different Seed setting can't desync the macro.
+    bool seeded = false;
+    unsigned long long seedValue = 0;
+
     void parseExtension(nlohmann::json::object_t obj) override {
         deaths.clear();
         progressFrames = false;
+        seeded = false;
+        seedValue = 0;
         if (auto t = obj.find("timing"); t != obj.end() && t->second.is_number_integer())
             progressFrames = t->second.get<int>() >= 2;
+        if (auto s = obj.find("seed_value"); s != obj.end() && s->second.is_number_unsigned()) {
+            seeded = true;
+            seedValue = s->second.get<unsigned long long>();
+        }
 
         auto it = obj.find("deaths");
         if (it == obj.end() || !it->second.is_array()) return;
@@ -64,6 +75,7 @@ public:
         nlohmann::json::object_t obj;
         if (!deaths.empty()) obj["deaths"] = deaths;
         if (progressFrames) obj["timing"] = 2;
+        if (seeded) obj["seed_value"] = seedValue;
         return obj;
     }
 

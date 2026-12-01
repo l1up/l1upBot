@@ -105,6 +105,7 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
     }
 
     double getModifiedDelta(float dt) {
+        auto& g = Global::get();
         if (!isPlayLayer(this) || !bypassActive())
             return GJBaseGameLayer::getModifiedDelta(dt);
 
@@ -118,6 +119,14 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         // Time warp below 1 shortens each tick, like vanilla does with 1/240.
         double warp = m_gameState.m_timeWarp <= 1.f ? m_gameState.m_timeWarp : 1.0;
         double step = warp * tick;
+
+        // Lock Delta: every update is exactly one step (or nothing while resuming).
+        // No remainder is carried, so an attempt, a checkpoint load or a pause can't
+        // leave the next step with a different size.
+        if (g.lockDelta) {
+            m_extraDelta = 0.0;
+            return dt > 0.f ? step : 0.0;
+        }
 
         double total = dt + m_extraDelta;
         double rounded = std::round(total / step) * step;
