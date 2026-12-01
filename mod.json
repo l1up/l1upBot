@@ -4,11 +4,11 @@
 		"win": "2.2081",
 		"android": "2.2081"
 	},
-	"version": "2.4.1",
+	"version": "1.0.0",
 	"id": "l1up.l1upbot",
 	"name": "l1upBot",
 	"developer": "l1up",
-	"description": "Best Free Bot fr",
+	"description": "haha get it source",
 	"dependencies": {
 		"eclipse.ffmpeg-api": {
 			"version": ">=2.0.0",
@@ -34,14 +34,14 @@
 			"type": "keybind",
 			"name": "Record Macro",
 			"description": "Toggles recording.",
-			"default": "Alt+G",
+			"default": "",
 			"migrate-from": "zilko.xdbot/toggle_recording"
 		},
 		"toggle_playing": {
 			"type": "keybind",
 			"name": "Play Macro",
 			"description": "Toggles playing.",
-			"default": "Alt+H",
+			"default": "",
 			"migrate-from": "zilko.xdbot/toggle_playing"
 		},
 		"show_trajectory": {
@@ -55,7 +55,7 @@
 			"type": "keybind",
 			"name": "Render",
 			"description": "Toggles rendering.",
-			"default": "Alt+P",
+			"default": "",
 			"migrate-from": "zilko.xdbot/toggle_render"
 		},
 		"macro_lock_delta": {
@@ -80,7 +80,7 @@
 			"name": "Always Practice Fixes",
 			"description": "Applies practice fixes even when not recording.",
 			"type": "bool",
-			"default": false
+			"default": true
 		},
 		"macro_auto_save": {
 			"name": "Enable Auto Saving",
@@ -134,7 +134,7 @@
 			"name": "Button at Endscreen",
 			"description": "Shows the menu button at the endscreen.",
 			"type": "bool",
-			"default": false
+			"default": true
 		},
 		"ffmpeg_path": {
 			"name": "ffmpeg.exe Path",
