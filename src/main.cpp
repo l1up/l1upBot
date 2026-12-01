@@ -187,6 +187,11 @@ class $modify(PlayLayer) {
     if (g.state == state::recording)
       Macro::updateInfo(this);
 
+    // Practice respawn while recording: once the checkpoint is loaded the game
+    // decides which buttons are held; the first step checks the macro agrees.
+    bool practiceRespawn = g.state == state::recording && g.macro.xdBotMacro && g.macro.progressFrames
+      && m_isPracticeMode && frame > 1 && !g.checkpoints.empty();
+
     if (continueAfterDeath && g.state == state::recording) {
       Macro::resetVariables();
 
@@ -227,6 +232,8 @@ class $modify(PlayLayer) {
       m_player2->m_holdingButtons[2] = false;
       m_player2->m_holdingButtons[3] = false;
     }
+
+    g.syncHeldNext = practiceRespawn;
 
     if (!m_levelSettings->m_platformerMode || (!g.mod->getSettingValue<bool>("macro_always_practice_fixes") && g.state != state::recording)) return;
 
@@ -383,13 +390,65 @@ class $modify(BGLHook, GJBaseGameLayer) {
         g.macro.recordFrameFix(frame, m_player1, m_player2);
     }
 
-    if (!hasPending) return;
+    if (hasPending) {
+      std::vector<Global::PendingInput> pending;
+      pending.swap(g.pendingInputs);
 
-    std::vector<Global::PendingInput> pending;
-    pending.swap(g.pendingInputs);
+      for (auto const& in : pending)
+        applyLiveInput(in, frame);
+    }
 
-    for (auto const& in : pending)
-      applyLiveInput(in, frame);
+    // First step after a practice respawn, with this step's inputs applied.
+    if (g.syncHeldNext) {
+      g.syncHeldNext = false;
+      syncHeldButtons(frame);
+    }
+  }
+
+  // After a practice respawn the game decides which buttons count as held, and
+  // that can differ from what the macro's presses and releases add up to (some
+  // builds restore the checkpoint's holds, others release everything). Whatever
+  // the game ends up doing, the macro has to say the same from this step on, or
+  // playback starts the segment holding when the recording wasn't (or the other
+  // way round). Only differences are recorded, so nothing extra is added when
+  // they already agree.
+  void syncHeldButtons(int frame) {
+    auto& g = Global::get();
+
+    // Input mirror records the second icon with its own rules; leave it alone.
+    if (g.p2mirror) return;
+
+    bool platformer = m_levelSettings->m_platformerMode;
+    bool twoPlayers = m_levelSettings->m_twoPlayerMode;
+    bool added = false;
+
+    for (int p = 0; p < (twoPlayers ? 2 : 1); p++) {
+      PlayerObject* player = p == 0 ? m_player1 : m_player2;
+      // The flag handleButton gets: true means player 1. One-player levels
+      // ignore it, so any input for the button counts there.
+      bool isPlayer1 = p == 0;
+
+      for (int b = 1; b <= (platformer ? 3 : 1); b++) {
+        bool held = player->m_holdingButtons[b];
+        bool macroHeld = false;
+
+        for (auto it = g.macro.inputs.rbegin(); it != g.macro.inputs.rend(); ++it) {
+          if (it->button != b) continue;
+          if (twoPlayers && it->player2 != isPlayer1) continue;
+          macroHeld = it->down;
+          break;
+        }
+
+        if (macroHeld == held) continue;
+
+        log::info("Respawn at frame {}: button {} is {} in the game but {} in the macro, recording it", frame, b, held ? "held" : "released", macroHeld ? "held" : "released");
+        g.macro.inputs.push_back(input(frame, b, twoPlayers ? isPlayer1 : false, held));
+        added = true;
+      }
+    }
+
+    if (added && (g.macro.frameFixes.empty() || g.macro.frameFixes.back().frame != frame + g.deathOffset))
+      g.macro.recordFrameFix(frame, m_player1, m_player2);
   }
 
   void runDelayedInputs(int frame) {

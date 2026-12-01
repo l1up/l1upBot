@@ -157,6 +157,12 @@ public:
     std::vector<PendingInput> pendingInputs;
     int lastStepFrame = -1;
     bool applyingLive = false;
+    bool syncHeldNext = false;
+
+    // The game's own "Click Between Steps" option, remembered while a macro is
+    // recording or playing so it can be put back afterwards.
+    GJBaseGameLayer* pinnedLayer = nullptr;
+    bool savedClickBetween = false;
 
     bool noclipPlayback = false;
     bool desyncCheck = true;
