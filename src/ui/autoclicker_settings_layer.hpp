@@ -1,6 +1,6 @@
 #include "../includes.hpp"
 
-class AutoclickerLayer : public geode::Popup, public TextInputDelegate {
+class AutoclickerLayer : public geode::Popup {
 
 private:
 
@@ -25,7 +25,7 @@ private:
 
 	STATIC_CREATE(AutoclickerLayer, 250, 240)
 
-	void textChanged(CCTextInputNode*) override {
+	void onTextChanged() {
 		auto& g = Global::get();
 		g.holdFor = geode::utils::numFromString<int>(holdInput->getString()).unwrapOr(0);
 		g.releaseFor = geode::utils::numFromString<int>(releaseInput->getString()).unwrapOr(0);
@@ -82,17 +82,17 @@ private:
 		holdInput = TextInput::create(50, "Frames", "chatFont.fnt");
 		holdInput->setPosition({72, 150});
 		holdInput->setString(std::to_string(Mod::get()->getSavedValue<int64_t>("autoclicker_hold_for")).c_str());
-		holdInput->getInputNode()->setDelegate(this);
-		holdInput->getInputNode()->setAllowedChars("0123456789");
-		holdInput->getInputNode()->setMaxLabelLength(4);
+		holdInput->setCallback([this](std::string const&) { onTextChanged(); });
+		holdInput->setFilter("0123456789");
+		holdInput->setMaxCharCount(4);
 		m_mainLayer->addChild(holdInput);
 
 		releaseInput = TextInput::create(50, "Frames", "chatFont.fnt");
 		releaseInput->setPosition({x, 150});
 		releaseInput->setString(std::to_string(Mod::get()->getSavedValue<int64_t>("autoclicker_release_for")).c_str());
-		releaseInput->getInputNode()->setDelegate(this);
-		releaseInput->getInputNode()->setAllowedChars("0123456789");
-		releaseInput->getInputNode()->setMaxLabelLength(4);
+		releaseInput->setCallback([this](std::string const&) { onTextChanged(); });
+		releaseInput->setFilter("0123456789");
+		releaseInput->setMaxCharCount(4);
 		m_mainLayer->addChild(releaseInput);
 
 		// ------------------------
@@ -127,17 +127,17 @@ private:
 		holdInput2 = TextInput::create(50, "Frames", "chatFont.fnt");
 		holdInput2->setPosition({72, 70});
 		holdInput2->setString(std::to_string(Mod::get()->getSavedValue<int64_t>("autoclicker_hold_for2")).c_str());
-		holdInput2->getInputNode()->setDelegate(this);
-		holdInput2->getInputNode()->setAllowedChars("0123456789");
-		holdInput2->getInputNode()->setMaxLabelLength(4);
+		holdInput2->setCallback([this](std::string const&) { onTextChanged(); });
+		holdInput2->setFilter("0123456789");
+		holdInput2->setMaxCharCount(4);
 		m_mainLayer->addChild(holdInput2);
 
 		releaseInput2 = TextInput::create(50, "Frames", "chatFont.fnt");
 		releaseInput2->setPosition({x, 70});
 		releaseInput2->setString(std::to_string(Mod::get()->getSavedValue<int64_t>("autoclicker_release_for2")).c_str());
-		releaseInput2->getInputNode()->setDelegate(this);
-		releaseInput2->getInputNode()->setAllowedChars("0123456789");
-		releaseInput2->getInputNode()->setMaxLabelLength(4);
+		releaseInput2->setCallback([this](std::string const&) { onTextChanged(); });
+		releaseInput2->setFilter("0123456789");
+		releaseInput2->setMaxCharCount(4);
 		m_mainLayer->addChild(releaseInput2);
 
 		toggleP1 = CCMenuItemToggler::create(
@@ -168,7 +168,7 @@ private:
 		btn->setPosition({m_size.width / 2, 24});
 		m_buttonMenu->addChild(btn);
 
-		textChanged(nullptr);
+		onTextChanged();
 		updateInputs();
 
 		return true;
@@ -191,46 +191,22 @@ private:
 		holdTitle->setOpacity(g.autoclickerP1 ? 255 : 100);
 		holdLbl->setOpacity(g.autoclickerP1 ? 86 : 23);
 		holdInput->getBGSprite()->setOpacity(g.autoclickerP1 ? 90 : 30);
-		holdInput->setEnabled(g.autoclickerP1);
-		holdInput->getInputNode()->m_textLabel->setOpacity(g.autoclickerP1 ? 255 : 100);
-		if (!g.autoclickerP1) {
-			holdInput->getInputNode()->detachWithIME();
-			holdInput->getInputNode()->onClickTrackNode(false);
-			holdInput->getInputNode()->m_cursor->setVisible(false);
-		}
+		Utils::setInputActive(holdInput, g.autoclickerP1);
 
 		holdTitle2->setOpacity(g.autoclickerP2 ? 255 : 100);
 		holdLbl2->setOpacity(g.autoclickerP2 ? 86 : 23);
 		holdInput2->getBGSprite()->setOpacity(g.autoclickerP2 ? 90 : 30);
-		holdInput2->setEnabled(g.autoclickerP2);
-		holdInput2->getInputNode()->m_textLabel->setOpacity(g.autoclickerP2 ? 255 : 100);
-		if (!g.autoclickerP2) {
-			holdInput2->getInputNode()->detachWithIME();
-			holdInput2->getInputNode()->onClickTrackNode(false);
-			holdInput2->getInputNode()->m_cursor->setVisible(false);
-		}
+		Utils::setInputActive(holdInput2, g.autoclickerP2);
 
 		releaseTitle->setOpacity(g.autoclickerP1 ? 255 : 100);
 		releaseLbl->setOpacity(g.autoclickerP1 ? 86 : 23);
 		releaseInput->getBGSprite()->setOpacity(g.autoclickerP1 ? 90 : 30);
-		releaseInput->setEnabled(g.autoclickerP1);
-		releaseInput->getInputNode()->m_textLabel->setOpacity(g.autoclickerP1 ? 255 : 100);
-		if (!g.autoclickerP1) {
-			releaseInput->getInputNode()->detachWithIME();
-			releaseInput->getInputNode()->onClickTrackNode(false);
-			releaseInput->getInputNode()->m_cursor->setVisible(false);
-		}
+		Utils::setInputActive(releaseInput, g.autoclickerP1);
 
 		releaseTitle2->setOpacity(g.autoclickerP2 ? 255 : 100);
 		releaseLbl2->setOpacity(g.autoclickerP2 ? 86 : 23);
 		releaseInput2->getBGSprite()->setOpacity(g.autoclickerP2 ? 90 : 30);
-		releaseInput2->setEnabled(g.autoclickerP2);
-		releaseInput2->getInputNode()->m_textLabel->setOpacity(g.autoclickerP2 ? 255 : 100);
-		if (!g.autoclickerP2) {
-			releaseInput2->getInputNode()->detachWithIME();
-			releaseInput2->getInputNode()->onClickTrackNode(false);
-			releaseInput2->getInputNode()->m_cursor->setVisible(false);
-		}
+		Utils::setInputActive(releaseInput2, g.autoclickerP2);
 	}
 
 public:

@@ -19,7 +19,7 @@ std::vector<std::string> splitByChar(std::string str, char splitChar);
 // this bot's own format everywhere a macro is read.
 // Keep the version in step with mod.json.
 const std::string l1upBotName = "l1upBot";
-const std::string l1upBotVersion = "v2.4.1";
+const std::string l1upBotVersion = "v2.0.0";
 
 inline bool isOwnBot(std::string const& name) {
 	return name == "xdBot" || name == l1upBotName;

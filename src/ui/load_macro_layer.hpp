@@ -39,7 +39,7 @@ public:
 	void selectMacro(bool single);
 };
 
-class LoadMacroLayer : public geode::Popup, public TextInputDelegate {
+class LoadMacroLayer : public geode::Popup {
 public:
 
 	geode::Popup* menuLayer = nullptr;
@@ -73,10 +73,10 @@ public:
 	static void open(geode::Popup* layer, geode::Popup* layer2, bool autosaves = false);
 
 	void openFolder(CCObject*) {
-		file::openFolder(Mod::get()->getSettingValue<std::filesystem::path>(isAutosaves ? "autosaves_folder" : "macros_folder"));
+		file::openFolder(Utils::fromStd(Utils::getPathSetting(isAutosaves ? "autosaves_folder" : "macros_folder")));
 	}
 
-	void textChanged(CCTextInputNode* p) override;
+	void onSearchChanged(std::string const& text);
 
 	void clearSearch(CCObject*);
 

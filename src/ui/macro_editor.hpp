@@ -11,7 +11,7 @@ struct InputText {
     std::string action;
 };
 
-class MacroEditLayer : public geode::Popup, public TextInputDelegate {
+class MacroEditLayer : public geode::Popup {
 
 private:
     
@@ -23,7 +23,8 @@ private:
         onClose(nullptr);
     }
 
-    void textChanged(CCTextInputNode* input) override;
+    void onPageTextChanged(std::string const& text);
+    void onFrameTextChanged(std::string const& text);
 
     ~MacroEditLayer() override;
     

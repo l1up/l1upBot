@@ -128,7 +128,7 @@ class $modify(PlayLayer) {
     PlayLayer::pauseGame(b1);
   }
 
-  bool init(GJGameLevel * level, bool b1, bool b2) {
+  bool init(GJGameLevel * level, bool b1) {
     auto& g = Global::get();
     g.firstAttempt = true;  
     g.attemptLogsLeft = 60;
@@ -136,7 +136,7 @@ class $modify(PlayLayer) {
     g.pendingInputs.clear();
     g.lastStepFrame = -1;
 
-    if (!PlayLayer::init(level, b1, b2)) return false;
+    if (!PlayLayer::init(level, b1)) return false;
 
     Global::updateKeybinds();
 

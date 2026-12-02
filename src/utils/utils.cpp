@@ -51,6 +51,29 @@ std::filesystem::path Utils::toPath(const std::string& str) {
 #endif
 }
 
+std::filesystem::path Utils::toStd(asp::fs::PathView path) {
+    auto res = path.toStdPath();
+    if (res.isOk()) return std::move(res).unwrap();
+    return Utils::toPath(path.string());
+}
+
+asp::fs::Path Utils::fromStd(const std::filesystem::path& path) {
+    return asp::fs::Path::fromStdPath(path);
+}
+
+void Utils::setInputActive(geode::TextInput* input, bool active) {
+    input->setEnabled(active);
+
+    if (auto label = input->getContentLabel())
+        label->setOpacity(active ? 255 : 100);
+
+    if (!active) input->unfocus();
+}
+
+std::filesystem::path Utils::getPathSetting(const char* key) {
+    return Utils::toStd(Mod::get()->getSettingValue<asp::fs::Path>(key));
+}
+
 std::wstring Utils::widen(const char* str) {
 #ifdef GEODE_IS_ANDROID
 

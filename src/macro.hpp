@@ -139,8 +139,8 @@ struct PlayerData {
     std::unordered_map<int, GJPointDouble> m_rotateObjectsRelated;
     std::unordered_map<int, GameObject*> m_potentialSlopeMap;
     std::unordered_set<int> m_touchedRings;
-    std::unordered_set<int> m_ringRelatedSet;
-    std::map<int, bool> m_jumpPadRelated;
+    std::unordered_set<int> m_usedRings;
+    std::map<int, bool> m_touchedForceIds;
     std::map<int, bool> m_holdingButtons;
 #endif
     std::vector<float> m_playerFollowFloats;
@@ -325,10 +325,7 @@ struct PlayerData {
     int m_followRelated;
     float m_unk838;
     int m_stateOnGround;
-    unsigned char m_stateUnk;
-    unsigned char m_stateNoStickX;
-    unsigned char m_stateNoStickY;
-    unsigned char m_stateUnk2;
+    float m_stateUnk;
     int m_stateBoostX;
     int m_stateBoostY;
     int m_maybeStateForce2;
