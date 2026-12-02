@@ -155,6 +155,9 @@ class $modify(PlayLayer) {
     g.lastStepFrame = -1;
     g.alignPending = false;
 
+    // A practice checkpoint keeps the frames it was saved with.
+    if (!(m_isPracticeMode && g.respawnFrame != -1)) g.startShift = 0;
+
     int frame = Global::getCurrentFrame();
 
     if (!m_isPracticeMode)
@@ -432,7 +435,9 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     // Fix = state at the start of this step, before its clicks. One is saved
     // on every step with a click (input fix) and at the frame fixes rate.
-    if (hasPending || !g.macro.inputs.empty()) {
+    // From the very first step, so a start position before the first click can
+    // be located in the recording too (locateStart).
+    {
       // Whole ticks since the last fix, compared without float rounding.
       bool due = g.macro.frameFixes.empty()
         || static_cast<double>(frame + g.deathOffset - g.macro.frameFixes.back().frame) * g.frameFixesLimit + 1e-6 >= Global::getTPS();
@@ -661,6 +666,71 @@ class $modify(BGLHook, GJBaseGameLayer) {
       it->p1.pos.x, it->p1.pos.y, it->p1.yVel, pos.x - it->p1.pos.x, pos.y - it->p1.pos.y);
   }
 
+  // The game's clock at a start position is an estimate from the speed portals in
+  // the level by x, whether or not the player would touch them, so a level with
+  // portals off the player's path starts the clock wrong by whole frames and the
+  // macro plays from the wrong place. The recording knows where the player was on
+  // every frame instead: find the frame whose x the player is at, and the fraction
+  // of a step it is past it, then take the frame from that.
+  // Returns true when the start was placed that way.
+  bool locateStart(int clockFrame, int& macroFrame) {
+    auto& g = Global::get();
+
+    if (!g.mod->getSettingValue<bool>("macro_align_start")) return false;
+    if (m_levelSettings->m_platformerMode || !g.macro.xdBotMacro || !g.macro.progressFrames) return false;
+    if (!g.macro.deaths.empty() || g.continuing) return false; // several attempts in one macro, x isn't in order
+
+    auto const& fixes = g.macro.frameFixes;
+    if (fixes.size() < 2) return false;
+
+    float x = m_player1->getPositionX();
+
+    // The first fix further along than the player; the one before it is behind.
+    auto hi = std::upper_bound(fixes.begin(), fixes.end(), x,
+      [](float v, auto const& fix) { return v < fix.p1.pos.x; });
+
+    if (hi == fixes.begin() || hi == fixes.end()) {
+      log::info("  Start not located by position: x {:.4f} is outside the recording ({:.4f} to {:.4f})",
+        x, fixes.front().p1.pos.x, fixes.back().p1.pos.x);
+      return false;
+    }
+
+    auto lo = hi - 1;
+    float span = hi->p1.pos.x - lo->p1.pos.x;
+    int frames = hi->frame - lo->frame;
+    if (span < 0.01f || frames < 1) return false;
+
+    double real = lo->frame + static_cast<double>(x - lo->p1.pos.x) / span * frames;
+    double nearest = std::nearbyint(real);
+    int frame = static_cast<int>(std::abs(real - nearest) < 1e-3 ? nearest : std::floor(real));
+
+    float perTick = span / static_cast<float>(frames);
+    float target = lo->p1.pos.x + span * static_cast<float>(frame - lo->frame) / static_cast<float>(frames);
+    float shift = target - x;
+
+    log::info("  Start located by position: the clock says frame {}, the recording has x {:.4f} at frame {} ({:.3f} of a step of {:.4f} in)",
+      clockFrame, x, frame, real - frame, perTick);
+
+    g.startShift = frame - clockFrame;
+    macroFrame = frame;
+    g.midStartFrame = frame;
+    g.lastStepFrame = frame;
+    g.previousFrame = frame;
+
+    // Frame Fixes and Input Fixes restore the whole state at this frame themselves.
+    if (g.frameFixes || g.inputFixes) return true;
+
+    if (std::abs(shift) >= 0.005f && std::abs(shift) <= perTick * 1.5f) {
+      m_player1->setPositionX(target);
+      if (m_levelSettings->m_twoPlayerMode || m_gameState.m_isDualMode)
+        m_player2->setPositionX(m_player2->getPositionX() + shift);
+
+      log::info("  Start aligned: moved {:.4f} along x to {:.4f}", shift, target);
+    }
+
+    return true;
+  }
+
   // Put the player on the recording's step grid. Both runs are a whole number of
   // steps from their own start, so what has to match is the phase: the recording
   // was `startPhase` of a tick ahead of the level's grid (0 from the level start),
@@ -743,15 +813,17 @@ class $modify(BGLHook, GJBaseGameLayer) {
     g.attemptFirstStep = false;
     g.midStartFrame = midStart ? macroFrame : -1;
 
+    bool located = false;
     if (midStart) {
       g.respawnFrame = -1;
       logMidStart(macroFrame);
+      located = locateStart(frame, macroFrame);
     }
 
     // Any fresh attempt (level start or start position, not a practice checkpoint):
     // the first step measures, the second one moves the player onto the grid.
     bool freshStart = firstStep && !(m_isPracticeMode && g.respawnFrame != -1);
-    if (freshStart) beginStartAlign(macroFrame);
+    if (freshStart && !located) beginStartAlign(macroFrame);
     else if (g.alignPending && macroFrame > g.alignFrame) finishStartAlign();
     else if (firstStep && macroFrame > 2 && g.attemptLogsLeft > 0) {
       log::info("First step at macro frame {} is a practice checkpoint respawn (respawnFrame {})", macroFrame, g.respawnFrame);

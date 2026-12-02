@@ -362,6 +362,9 @@ int Global::getCurrentFrame(bool editor) {
     frame++;
   }
 
+  // A start position's clock can be off by whole frames (see locateStart in main.cpp).
+  if (g.state == state::playing && g.macro.xdBotMacro) frame += g.startShift;
+
   frame -= g.frameOffset;
   if (frame < 0) return 0;
 

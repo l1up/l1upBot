@@ -148,6 +148,10 @@ public:
     int alignFrame = 0;
     double alignTicks = 0.0;
     float alignX = 0.f;
+
+    // Added to the frame while playing: a start position's clock can be wrong by
+    // whole frames, so the first step finds the frame from the player's x instead.
+    int startShift = 0;
     int ignoreJumpButton = -1;
     int frameOffset = 0;
     int previousFrame = 0;

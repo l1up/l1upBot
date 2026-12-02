@@ -203,7 +203,7 @@ void RecordLayer::onAccuracyInfo(CCObject*) {
         "<cl>Input Fixes</c>\n"
         "The same correction, but only at each click: the player is put back at the recorded state right as a press or release happens.\n\n"
         "Every macro stores the data for all three, so you can switch modes after recording.\n\n"
-        "Starting from a start position, Vanilla moves the player less than one step along x so its steps line up with the recording (Align Start Position in More Settings). Nothing else is changed; the other two modes restore the recorded state themselves.",
+        "Starting from a start position, the bot finds where in the macro the player is from its x position, and Vanilla moves the player less than one step along x so its steps line up with the recording (Align Start Position in More Settings). Nothing else is changed; the other two modes restore the recorded state themselves.",
         "OK",
         nullptr,
         420.f,
