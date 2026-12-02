@@ -179,11 +179,8 @@ bool Renderer::shouldUseAPI() {
 
 bool Renderer::toggle() {
     auto& g = Global::get();
-    if (Loader::get()->isModLoaded("syzzi.click_between_frames")) {
-        FLAlertLayer::create("Render", "Disable CBF in Geode to render a level.", "OK")->show();
-        return false;
-    }
-
+    // Click Between Frames and similar mods are switched off by
+    // Global::syncInputMods for as long as the renderer runs.
     bool foundApi = XDBOT_HAS_FFMPEG_API && Loader::get()->isModLoaded("eclipse.ffmpeg-api");
     std::filesystem::path ffmpegPath = Mod::get()->getSettingValue<std::filesystem::path>("ffmpeg_path");
     bool foundExe = std::filesystem::exists(ffmpegPath) && ffmpegPath.filename().string() == "ffmpeg.exe";
@@ -238,6 +235,7 @@ bool Renderer::toggle() {
         }
     }
 
+    Global::syncInputMods();
     Interface::updateLabels();
 
     return true;

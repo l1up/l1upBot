@@ -173,6 +173,9 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
         // closed must not keep the keyboard.
         Global::releaseInputFocus(true);
 
+        // Click Between Frames and similar mods are off while a macro runs.
+        Global::syncInputMods();
+
         // The renderer drives time itself.
         if (g.renderer.recording || g.renderer.recordingAudio || !PlayLayer::get()) {
             Global::updatePitch(1.f);

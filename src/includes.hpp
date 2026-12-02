@@ -60,6 +60,10 @@ public:
     static void setFocusedInput(CCTextInputNode* node);
     static void releaseInputFocus(bool onlyIfStale);
 
+    // Click Between Frames style mods are switched off while a macro records or
+    // plays, and put back afterwards. Called every frame; only acts on a change.
+    static void syncInputMods();
+
     static void setTPS(float tps);
 
     static void updatePitch(float value);

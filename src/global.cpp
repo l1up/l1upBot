@@ -41,6 +41,137 @@ void Global::setFocusedInput(CCTextInputNode* node) {
   if (old) old->release();
 }
 
+namespace {
+  // Mods that deliver clicks between steps or change how input is timed. A macro
+  // only stores whole steps, so while one is recording or playing these are
+  // soft-disabled through their own settings. Each entry is a bool setting and
+  // the value that turns the mod off.
+  struct InputModSetting { char const* key; bool offValue; };
+  struct InputMod { char const* id; std::vector<InputModSetting> settings; };
+
+  std::vector<InputMod> const& inputMods() {
+    static std::vector<InputMod> const mods = {
+      // The physics bypass of these two stays active when they are soft-disabled,
+      // and it changes physics, so it goes off too.
+      { "syzzi.click_between_frames", { { "soft-toggle", true }, { "physics-bypass", false } } },
+      { "l1up.click_between_l1ups", { { "soft-toggle", true }, { "physics-bypass", false } } },
+      { "chizz.superb-input-precision", { { "mod-enabled", false } } },
+    };
+    return mods;
+  }
+
+  // What each setting was before we switched it off, so it can be put back.
+  struct SavedInputSetting { std::string modId; std::string key; bool value; };
+  std::vector<SavedInputSetting> savedInputSettings;
+  bool inputModsPaused = false;
+  bool checkedLeftover = false;
+
+  // The same list is kept in this mod's save data while the mods are switched
+  // off. If the game is closed (or crashes) in that time, the other mods' own
+  // settings were saved in the off state, and this puts them back on next launch.
+  constexpr auto leftoverKey = "input_mods_switched_off";
+
+  void storeSwitchedOff() {
+    std::string text;
+    for (auto const& s : savedInputSettings)
+      text += fmt::format("{}|{}|{}\n", s.modId, s.key, s.value ? 1 : 0);
+
+    Mod::get()->setSavedValue<std::string>(leftoverKey, text);
+  }
+
+  std::shared_ptr<BoolSettingV3> boolSetting(Mod* mod, std::string const& key) {
+    return geode::cast::typeinfo_pointer_cast<BoolSettingV3>(mod->getSetting(key));
+  }
+
+  void putBack(std::vector<SavedInputSetting> const& list) {
+    for (auto const& saved : list) {
+      Mod* mod = Loader::get()->getLoadedMod(saved.modId);
+      if (!mod) continue;
+
+      auto setting = boolSetting(mod, saved.key);
+      if (setting && setting->getValue() != saved.value) setting->setValue(saved.value);
+    }
+  }
+
+  std::vector<SavedInputSetting> loadSwitchedOff() {
+    std::vector<SavedInputSetting> list;
+    std::string text = Mod::get()->getSavedValue<std::string>(leftoverKey, "");
+
+    size_t start = 0;
+    while (start < text.size()) {
+      size_t end = text.find('\n', start);
+      if (end == std::string::npos) end = text.size();
+      std::string line = text.substr(start, end - start);
+      start = end + 1;
+
+      size_t first = line.find('|');
+      size_t last = line.rfind('|');
+      if (first == std::string::npos || last == first || last + 1 >= line.size()) continue;
+
+      list.push_back({ line.substr(0, first), line.substr(first + 1, last - first - 1), line[last + 1] == '1' });
+    }
+
+    return list;
+  }
+}
+
+void Global::syncInputMods() {
+  auto& g = Global::get();
+
+  // A macro that records or plays, or the renderer: all of them step the game
+  // in whole steps and are meant to be repeatable.
+  bool want = g.state != state::none || g.renderer.recording || g.renderer.recordingAudio;
+
+  if (!checkedLeftover) {
+    checkedLeftover = true;
+
+    auto leftover = loadSwitchedOff();
+    if (!leftover.empty()) {
+      putBack(leftover);
+      storeSwitchedOff(); // savedInputSettings is empty here, which clears it
+      geode::log::info("Put back input mod settings left switched off by the last session");
+    }
+  }
+
+  if (want == inputModsPaused) return;
+  inputModsPaused = want;
+
+  if (want) {
+    std::string names;
+
+    for (auto const& entry : inputMods()) {
+      Mod* mod = Loader::get()->getLoadedMod(entry.id);
+      if (!mod || !mod->isLoaded()) continue;
+
+      bool changed = false;
+      for (auto const& s : entry.settings) {
+        auto setting = boolSetting(mod, s.key);
+        if (!setting) continue; // setting missing on this platform or version
+
+        bool current = setting->getValue();
+        if (current == s.offValue) continue; // already off, nothing to put back
+
+        savedInputSettings.push_back({ entry.id, s.key, current });
+        setting->setValue(s.offValue);
+        changed = true;
+      }
+
+      if (changed) names += (names.empty() ? "" : ", ") + std::string(mod->getName());
+    }
+
+    if (!savedInputSettings.empty()) {
+      storeSwitchedOff();
+      geode::log::info("Switched off while a macro is active: {}", names);
+    }
+  }
+  else if (!savedInputSettings.empty()) {
+    putBack(savedInputSettings);
+    savedInputSettings.clear();
+    storeSwitchedOff();
+    geode::log::info("Switched input mods back on");
+  }
+}
+
 // onlyIfStale: only when the focused input is no longer on screen (its popup
 // was closed or replaced while it was still typing).
 void Global::releaseInputFocus(bool onlyIfStale) {
@@ -75,7 +206,8 @@ struct IncompatibleMod {
 };
 
 const std::vector<IncompatibleMod> incompatibleMods {
-  { "syzzi.click_between_frames", true, { {"soft-toggle", false, true }, { "actual-delta", true } } },
+  // Click Between Frames, its l1up fork and Superb Input Precision are switched
+  // off by Global::syncInputMods while a macro runs, so they are not listed here.
   { "alphalaneous.click_after_frames", true, { { "soft-toggle", false, true } } },
   { "thesillydoggo.qolmod", true, { { "tps-bypass_enabled", true, false, true } } },
   // { "zmx.cbf-lite", false, {  } }
