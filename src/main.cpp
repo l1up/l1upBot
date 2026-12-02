@@ -24,6 +24,15 @@ $execute {
 };
 
 namespace {
+  // How far into a tick the game's clock is. A run from the level start sits
+  // exactly on a step (0). A start position doesn't: the clock there is right
+  // (x / speed), the player just isn't on a step boundary.
+  double tickPhase(double levelTime) {
+    double raw = levelTime * Global::getTPS();
+    double phase = raw - std::floor(raw);
+    return (phase < 1e-6 || phase > 1.0 - 1e-6) ? 0.0 : phase;
+  }
+
   // One line per player: where it is and how it moves, enough to tell two starts
   // of the same level apart (a start position, a checkpoint, the level start).
   std::string playerState(PlayerObject* player) {
@@ -144,6 +153,7 @@ class $modify(PlayLayer) {
     auto& g = Global::get();
     g.pendingInputs.clear();
     g.lastStepFrame = -1;
+    g.alignPending = false;
 
     int frame = Global::getCurrentFrame();
 
@@ -247,6 +257,9 @@ class $modify(PlayLayer) {
 
       g.macro.framerate = Global::getTPS();
       if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
+
+      // Where this recording sits against the step grid (0 from the level start).
+      g.macro.startPhase = tickPhase(m_gameState.m_levelTime);
 
       PlayerData p1Data = PlayerPracticeFixes::saveData(m_player1);
       PlayerData p2Data = PlayerPracticeFixes::saveData(m_player2);
@@ -648,56 +661,49 @@ class $modify(BGLHook, GJBaseGameLayer) {
       it->p1.pos.x, it->p1.pos.y, it->p1.yVel, pos.x - it->p1.pos.x, pos.y - it->p1.pos.y);
   }
 
-  // A start position is never exactly where the recording was: the game's clock
-  // there lands part-way through a tick, so the player is up to a tick's distance
-  // ahead of the run the macro was made in, for the whole attempt, and a click that
-  // needs one exact tick can't land. This moves the player along x, and nothing
-  // else, to where the recording had it on this frame.
-  void alignStartX(int macroFrame) {
+  // Put the player on the recording's step grid. Both runs are a whole number of
+  // steps from their own start, so what has to match is the phase: the recording
+  // was `startPhase` of a tick ahead of the level's grid (0 from the level start),
+  // this start is `tickPhase` ahead. The distance of a tick comes from the game
+  // itself, so the level can have been changed since (other speeds, say). It is
+  // measured over the first step, so the shift lands at the start of the second.
+  void beginStartAlign(int macroFrame) {
     auto& g = Global::get();
+    g.alignPending = false;
 
     if (!g.mod->getSettingValue<bool>("macro_align_start")) return;
+    if (g.frameFixes || g.inputFixes || g.continuing) return; // those restore the state themselves
     if (m_levelSettings->m_platformerMode || !g.macro.xdBotMacro || !g.macro.progressFrames) return;
 
-    auto const& fixes = g.macro.frameFixes;
-    if (fixes.size() < 2) return;
+    double phase = tickPhase(m_gameState.m_levelTime);
+    double ticks = g.macro.startPhase - phase;
 
-    auto it = std::lower_bound(fixes.begin(), fixes.end(), macroFrame,
-      [](auto const& fix, int f) { return fix.frame < f; });
+    log::info("Start phase {:.4f} of a tick, the recording's is {:.4f}", phase, g.macro.startPhase);
+    if (std::abs(ticks) < 1e-4) return;
 
-    // The macro has no fix before its first click, so there the line the first two
-    // fixes make is continued backwards (the run is straight until the first click).
-    // Two fixes are also what the distance per tick is read from.
-    auto hi = it;
-    if (it == fixes.end()) hi = fixes.end() - 1;
-    else if (it == fixes.begin()) hi = fixes.begin() + 1;
-    auto lo = hi - 1;
+    g.alignPending = true;
+    g.alignFrame = macroFrame;
+    g.alignTicks = ticks;
+    g.alignX = m_player1->getPositionX();
+  }
 
-    if (it == fixes.end() && macroFrame > hi->frame + 1) return; // past the end of the macro
-    if (hi->frame == lo->frame) return;
+  void finishStartAlign() {
+    auto& g = Global::get();
+    g.alignPending = false;
 
-    float perTick = std::abs(hi->p1.pos.x - lo->p1.pos.x) / static_cast<float>(hi->frame - lo->frame);
-    if (perTick < 0.01f) return;
-
-    float target = (it != fixes.end() && it->frame == macroFrame)
-      ? it->p1.pos.x
-      : lo->p1.pos.x + (hi->p1.pos.x - lo->p1.pos.x) * static_cast<float>(macroFrame - lo->frame) / static_cast<float>(hi->frame - lo->frame);
-
-    float shift = target - m_player1->getPositionX();
-    if (std::abs(shift) < 0.005f) return;
-
-    // More than a tick away means the recording isn't a straight line from here
-    // (a speed change before its first click, say): leave the start alone.
-    if (std::abs(shift) > perTick * 1.5f) {
-      log::info("  Start not aligned: the recording is {:.4f} away in x, more than a tick ({:.4f})", shift, perTick);
+    float perTick = m_player1->getPositionX() - g.alignX;
+    if (perTick < 0.01f) {
+      log::info("  Start not aligned: the player moved {:.4f} in its first step", perTick);
       return;
     }
+
+    float shift = static_cast<float>(g.alignTicks) * perTick;
 
     m_player1->setPositionX(m_player1->getPositionX() + shift);
     if (m_levelSettings->m_twoPlayerMode || m_gameState.m_isDualMode)
       m_player2->setPositionX(m_player2->getPositionX() + shift);
 
-    log::info("  Start aligned: moved {:.4f} along x to {:.4f} (a tick is {:.4f})", shift, target, perTick);
+    log::info("  Start aligned: a step is {:.4f} long, moved {:.4f} along x ({:.4f} of a step)", perTick, shift, g.alignTicks);
   }
 
   void handlePlaying(int frame) {
@@ -740,8 +746,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
     if (midStart) {
       g.respawnFrame = -1;
       logMidStart(macroFrame);
-      alignStartX(macroFrame);
     }
+
+    // Any fresh attempt (level start or start position, not a practice checkpoint):
+    // the first step measures, the second one moves the player onto the grid.
+    bool freshStart = firstStep && !(m_isPracticeMode && g.respawnFrame != -1);
+    if (freshStart) beginStartAlign(macroFrame);
+    else if (g.alignPending && macroFrame > g.alignFrame) finishStartAlign();
     else if (firstStep && macroFrame > 2 && g.attemptLogsLeft > 0) {
       log::info("First step at macro frame {} is a practice checkpoint respawn (respawnFrame {})", macroFrame, g.respawnFrame);
     }

@@ -142,6 +142,12 @@ public:
     // midStartFrame holds its macro frame for the rest of that step.
     bool attemptFirstStep = false;
     int midStartFrame = -1;
+
+    // Start alignment (Vanilla): measured over the first step, applied on the second.
+    bool alignPending = false;
+    int alignFrame = 0;
+    double alignTicks = 0.0;
+    float alignX = 0.f;
     int ignoreJumpButton = -1;
     int frameOffset = 0;
     int previousFrame = 0;

@@ -84,7 +84,7 @@
 		},
 		"macro_align_start": {
 			"name": "Align Start Position",
-			"description": "When a macro plays from a start position, moves the player along x (and nothing else) to where the recording had it on that frame. A start position rarely lands exactly on a physics step, which can make frame perfect clicks miss. Works in every accuracy mode, only on the first step.",
+			"description": "Vanilla accuracy: when a macro plays from a start position, moves the player a fraction of a step along x (and nothing else) so its steps line up with the recording's. A start position rarely lands on a physics step, which can make frame perfect clicks miss. It only moves less than one step, once, so it still works if the level was edited after recording.",
 			"type": "bool",
 			"default": true
 		},

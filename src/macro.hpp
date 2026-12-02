@@ -50,11 +50,18 @@ public:
     bool seeded = false;
     unsigned long long seedValue = 0;
 
+    // How far into a tick the recording's first step was (0 from the level start,
+    // more from a start position). Playback lines the player up with it.
+    double startPhase = 0.0;
+
     void parseExtension(nlohmann::json::object_t obj) override {
         deaths.clear();
         progressFrames = false;
         seeded = false;
         seedValue = 0;
+        startPhase = 0.0;
+        if (auto sp = obj.find("start_phase"); sp != obj.end() && sp->second.is_number())
+            startPhase = std::clamp(sp->second.get<double>(), 0.0, 1.0);
         if (auto t = obj.find("timing"); t != obj.end() && t->second.is_number_integer())
             progressFrames = t->second.get<int>() >= 2;
         if (auto s = obj.find("seed_value"); s != obj.end() && s->second.is_number_unsigned()) {
@@ -76,6 +83,7 @@ public:
         if (!deaths.empty()) obj["deaths"] = deaths;
         if (progressFrames) obj["timing"] = 2;
         if (seeded) obj["seed_value"] = seedValue;
+        if (startPhase > 0.0) obj["start_phase"] = startPhase;
         return obj;
     }
 
