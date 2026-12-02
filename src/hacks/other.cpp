@@ -82,7 +82,9 @@ class $modify(EndLevelLayer) {
             );
 			btn->setPosition({160, -99});
 
-			CCLayer* layer = this->getChildByType<CCLayer>(0);
+			CCNode* layer = this->getChildByType<CCLayer>(0);
+			if (!layer) layer = m_mainLayer;
+			if (!layer) layer = this;
 
 			CCMenu* menu = CCMenu::create();
             menu->setID("button-menu"_spr);

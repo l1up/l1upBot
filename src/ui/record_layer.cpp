@@ -53,16 +53,22 @@ class $modify(PauseLayer) {
             this,
             menu_selector(RecordLayer::openMenu2));
         
-        if (!Loader::get()->isModLoaded("geode.node-ids")) {
-            CCMenu* menu = CCMenu::create();
-            menu->setID("button"_spr);
-            addChild(menu);
+        // Node IDs may be missing, or may not cover this game version's pause
+        // screen yet; either way fall back to a menu of our own.
+        CCNode* menu = nullptr;
+
+        if (Loader::get()->isModLoaded("geode.node-ids"))
+            menu = this->getChildByID("right-button-menu");
+
+        if (!menu) {
+            CCMenu* ownMenu = CCMenu::create();
+            ownMenu->setID("button"_spr);
+            addChild(ownMenu);
             btn->setPosition({214, 88});
-            menu->addChild(btn);
+            ownMenu->addChild(btn);
             return;
         }
 
-        CCNode* menu = this->getChildByID("right-button-menu");
         menu->addChild(btn);
         menu->updateLayout();
     }
