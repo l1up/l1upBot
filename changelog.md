@@ -1,3 +1,7 @@
-# 1.0.0
+# 2.0.0
+* Added perfect startpos switcher compatibility.
+* + Others.
 
-* Hii!!!
+# 1.0.0
+* Perfected vanilla macro accuracy.
+* + Others.
