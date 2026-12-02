@@ -597,6 +597,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
       if (static_cast<int>(fix.frame) < minFixFrame) continue;
 
+      // Fixes modes restore the recorded state on the first step of a start position
+      // too. Vanilla only gets its x aligned (alignStartX).
       bool startFix = atMidStart && static_cast<int>(fix.frame) == macroFrame;
 
       if (applyAll || (applyInputs && (startFix || hasInputAt(static_cast<int>(fix.frame))))) {
@@ -642,9 +644,60 @@ class $modify(BGLHook, GJBaseGameLayer) {
       return;
     }
 
-    log::info("  Recorded at this frame: ({:.4f}, {:.4f}) yVel {:.4f}, off by ({:.4f}, {:.4f}), fixes {}",
-      it->p1.pos.x, it->p1.pos.y, it->p1.yVel, pos.x - it->p1.pos.x, pos.y - it->p1.pos.y,
-      (g.frameFixes || g.inputFixes) ? "restore it" : "not applied in Vanilla");
+    log::info("  Recorded at this frame: ({:.4f}, {:.4f}) yVel {:.4f}, off by ({:.4f}, {:.4f})",
+      it->p1.pos.x, it->p1.pos.y, it->p1.yVel, pos.x - it->p1.pos.x, pos.y - it->p1.pos.y);
+  }
+
+  // A start position is never exactly where the recording was: the game's clock
+  // there lands part-way through a tick, so the player is up to a tick's distance
+  // ahead of the run the macro was made in, for the whole attempt, and a click that
+  // needs one exact tick can't land. This moves the player along x, and nothing
+  // else, to where the recording had it on this frame.
+  void alignStartX(int macroFrame) {
+    auto& g = Global::get();
+
+    if (!g.mod->getSettingValue<bool>("macro_align_start")) return;
+    if (m_levelSettings->m_platformerMode || !g.macro.xdBotMacro || !g.macro.progressFrames) return;
+
+    auto const& fixes = g.macro.frameFixes;
+    if (fixes.size() < 2) return;
+
+    auto it = std::lower_bound(fixes.begin(), fixes.end(), macroFrame,
+      [](auto const& fix, int f) { return fix.frame < f; });
+
+    // The macro has no fix before its first click, so there the line the first two
+    // fixes make is continued backwards (the run is straight until the first click).
+    // Two fixes are also what the distance per tick is read from.
+    auto hi = it;
+    if (it == fixes.end()) hi = fixes.end() - 1;
+    else if (it == fixes.begin()) hi = fixes.begin() + 1;
+    auto lo = hi - 1;
+
+    if (it == fixes.end() && macroFrame > hi->frame + 1) return; // past the end of the macro
+    if (hi->frame == lo->frame) return;
+
+    float perTick = std::abs(hi->p1.pos.x - lo->p1.pos.x) / static_cast<float>(hi->frame - lo->frame);
+    if (perTick < 0.01f) return;
+
+    float target = (it != fixes.end() && it->frame == macroFrame)
+      ? it->p1.pos.x
+      : lo->p1.pos.x + (hi->p1.pos.x - lo->p1.pos.x) * static_cast<float>(macroFrame - lo->frame) / static_cast<float>(hi->frame - lo->frame);
+
+    float shift = target - m_player1->getPositionX();
+    if (std::abs(shift) < 0.005f) return;
+
+    // More than a tick away means the recording isn't a straight line from here
+    // (a speed change before its first click, say): leave the start alone.
+    if (std::abs(shift) > perTick * 1.5f) {
+      log::info("  Start not aligned: the recording is {:.4f} away in x, more than a tick ({:.4f})", shift, perTick);
+      return;
+    }
+
+    m_player1->setPositionX(m_player1->getPositionX() + shift);
+    if (m_levelSettings->m_twoPlayerMode || m_gameState.m_isDualMode)
+      m_player2->setPositionX(m_player2->getPositionX() + shift);
+
+    log::info("  Start aligned: moved {:.4f} along x to {:.4f} (a tick is {:.4f})", shift, target, perTick);
   }
 
   void handlePlaying(int frame) {
@@ -676,11 +729,22 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     // First step of an attempt that starts somewhere other than the level start or
     // a practice checkpoint (the checkpoint case is handled below by respawnFrame).
-    bool midStart = g.attemptFirstStep && g.respawnFrame == -1 && macroFrame > 1;
+    // Outside practice mode the game never has a real checkpoint to load, so what
+    // it loads there is just the start position again (after a death, say).
+    // A fresh attempt also reaches step 2 first now and then, so that isn't one.
+    bool firstStep = g.attemptFirstStep;
+    bool midStart = firstStep && macroFrame > 2 && !(m_isPracticeMode && g.respawnFrame != -1);
     g.attemptFirstStep = false;
     g.midStartFrame = midStart ? macroFrame : -1;
 
-    if (midStart) logMidStart(macroFrame);
+    if (midStart) {
+      g.respawnFrame = -1;
+      logMidStart(macroFrame);
+      alignStartX(macroFrame);
+    }
+    else if (firstStep && macroFrame > 2 && g.attemptLogsLeft > 0) {
+      log::info("First step at macro frame {} is a practice checkpoint respawn (respawnFrame {})", macroFrame, g.respawnFrame);
+    }
 
     // Fixes for this frame go first: they were recorded right before that
     // frame's presses, and restoring velocity after a press would undo it.

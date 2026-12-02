@@ -202,7 +202,8 @@ void RecordLayer::onAccuracyInfo(CCObject*) {
         "Also puts the player back at the recorded position and speed many times a second (see the Frame Fixes limit setting). It keeps a drifting run on track, but it is a correction and not the game's real physics.\n\n"
         "<cl>Input Fixes</c>\n"
         "The same correction, but only at each click: the player is put back at the recorded state right as a press or release happens.\n\n"
-        "Every macro stores the data for all three, so you can switch modes after recording.",
+        "Every macro stores the data for all three, so you can switch modes after recording.\n\n"
+        "Starting from a start position moves the player along x, and nothing else, to where the recording was, in every mode (Align Start Position in More Settings).",
         "OK",
         nullptr,
         420.f,

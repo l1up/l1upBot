@@ -80,6 +80,12 @@
 			"name": "Always Practice Fixes",
 			"description": "Applies practice fixes even when not recording.",
 			"type": "bool",
+			"default": false
+		},
+		"macro_align_start": {
+			"name": "Align Start Position",
+			"description": "When a macro plays from a start position, moves the player along x (and nothing else) to where the recording had it on that frame. A start position rarely lands exactly on a physics step, which can make frame perfect clicks miss. Works in every accuracy mode, only on the first step.",
+			"type": "bool",
 			"default": true
 		},
 		"macro_auto_save": {
