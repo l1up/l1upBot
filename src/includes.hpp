@@ -137,6 +137,11 @@ public:
     int delayedFrameInput[2] = { -1, -1 };
     int ignoreFrame = -1;
     int respawnFrame = -1;
+    // Set on every attempt reset while playing; the first step consumes it. If that
+    // step isn't the level start or a practice checkpoint (a start position, say),
+    // midStartFrame holds its macro frame for the rest of that step.
+    bool attemptFirstStep = false;
+    int midStartFrame = -1;
     int ignoreJumpButton = -1;
     int frameOffset = 0;
     int previousFrame = 0;
@@ -166,6 +171,9 @@ public:
     struct PendingInput { bool hold; int button; bool player2; };
     std::vector<PendingInput> pendingInputs;
     int lastStepFrame = -1;
+    // Steps still to log after a reset while a macro is active (see logAttemptStart).
+    int stepLogsLeft = 0;
+    int attemptLogsLeft = 0;
     bool applyingLive = false;
     bool syncHeldNext = false;
 

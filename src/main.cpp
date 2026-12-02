@@ -23,6 +23,17 @@ $execute {
 
 };
 
+namespace {
+  // One line per player: where it is and how it moves, enough to tell two starts
+  // of the same level apart (a start position, a checkpoint, the level start).
+  std::string playerState(PlayerObject* player) {
+    auto pos = player->getPosition();
+    return fmt::format("({:.4f}, {:.4f}) yVel {:.4f} rot {:.3f} ground {} holding {}{}{}",
+      pos.x, pos.y, player->m_yVelocity, player->getRotation(), player->m_isOnGround ? 1 : 0,
+      player->m_holdingButtons[1] ? 1 : 0, player->m_holdingButtons[2] ? 1 : 0, player->m_holdingButtons[3] ? 1 : 0);
+  }
+}
+
 class $modify(PlayLayer) {
 
   struct Fields {
@@ -111,6 +122,7 @@ class $modify(PlayLayer) {
   bool init(GJGameLevel * level, bool b1, bool b2) {
     auto& g = Global::get();
     g.firstAttempt = true;  
+    g.attemptLogsLeft = 60;
     Macro::endContinue();
     g.pendingInputs.clear();
     g.lastStepFrame = -1;
@@ -142,6 +154,24 @@ class $modify(PlayLayer) {
       m_fields->delayedLevelRestart = frame + 2;
 
     Global::updateSeed(true);
+
+    // Diagnostics for resets that start somewhere other than the level start
+    // (start positions, switching between them): what the game left us with.
+    if (g.state != state::none && g.attemptLogsLeft > 0) {
+      g.attemptLogsLeft--;
+      g.stepLogsLeft = 3;
+
+      std::string startPos = m_startPosObject
+        ? fmt::format("({:.2f}, {:.2f})", m_startPosObject->getPositionX(), m_startPosObject->getPositionY())
+        : std::string("none");
+
+      log::info("Attempt start: startpos {} testMode {} practice {} frame {} levelTime {:.9f} progress {} extraDelta {:.9f} timeWarp {:.3f} resumeTimer {}",
+        startPos, m_isTestMode ? 1 : 0, m_isPracticeMode ? 1 : 0, frame, m_gameState.m_levelTime,
+        m_gameState.m_currentProgress, m_extraDelta, m_gameState.m_timeWarp, m_resumeTimer);
+      log::info("  P1 {}", playerState(m_player1));
+      if (m_levelSettings->m_twoPlayerMode)
+        log::info("  P2 {}", playerState(m_player2));
+    }
 
     g.safeMode = false;
     g.desyncWarned = false;
@@ -176,10 +206,12 @@ class $modify(PlayLayer) {
 
     if (continueAfterDeath) {
       g.deathOffset = g.macro.deaths[g.currentDeath - 1];
+      g.attemptFirstStep = false; // the macro carries on from where it was
     } else {
       g.currentAction = 0;
       g.currentFrameFix = 0;
       Macro::resetDeathState();
+      g.attemptFirstStep = g.state == state::playing;
     }
 
     g.restart = false;
@@ -301,6 +333,12 @@ class $modify(BGLHook, GJBaseGameLayer) {
       if (frame != g.lastStepFrame) {
         g.lastStepFrame = frame;
         g.previousFrame = frame;
+
+        if (g.stepLogsLeft > 0) {
+          g.stepLogsLeft--;
+          log::info("  Step {} ({}) levelTime {:.9f} P1 {}", frame, g.state == state::playing ? "playing" : "recording",
+            m_gameState.m_levelTime, playerState(m_player1));
+        }
 
         if (g.restart && !m_levelEndAnimationStarted) {
           if ((m_levelSettings->m_platformerMode && g.state != state::none) || g.renderer.recording || g.renderer.recordingAudio)
@@ -548,7 +586,10 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     // First step after a checkpoint load: fixes from before it describe a state that
     // is already restored; applying the newest of them would drag the player back.
-    int minFixFrame = (macroFrame == g.respawnFrame) ? g.respawnFrame : INT_MIN;
+    // The same goes for a start that isn't the level start (a start position): only
+    // the fix for the start frame itself describes a state worth restoring.
+    bool atMidStart = macroFrame == g.midStartFrame;
+    int minFixFrame = (macroFrame == g.respawnFrame) ? g.respawnFrame : (atMidStart ? macroFrame : INT_MIN);
 
     while (g.currentFrameFix < g.macro.frameFixes.size() && macroFrame >= g.macro.frameFixes[g.currentFrameFix].frame) {
       auto& fix = g.macro.frameFixes[g.currentFrameFix];
@@ -556,14 +597,18 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
       if (static_cast<int>(fix.frame) < minFixFrame) continue;
 
-      if (applyAll || (applyInputs && hasInputAt(static_cast<int>(fix.frame)))) {
+      bool startFix = atMidStart && static_cast<int>(fix.frame) == macroFrame;
+
+      if (applyAll || (applyInputs && (startFix || hasInputAt(static_cast<int>(fix.frame))))) {
         applyFixData(m_player1, fix.p1, platformer);
         if (m_gameState.m_isDualMode)
           applyFixData(m_player2, fix.p2, platformer);
         continue;
       }
 
-      if (!check || g.desyncWarned || fix.frame != macroFrame) continue;
+      // A start position is never the exact state the macro was recorded in; the
+      // start log line says how far apart they are, that isn't a desync.
+      if (!check || g.desyncWarned || fix.frame != macroFrame || atMidStart) continue;
       if (fix.p1.pos.x == 0.f || fix.p1.pos.y == 0.f) continue;
 
       float off = ccpDistance(m_player1->getPosition(), fix.p1.pos);
@@ -574,6 +619,32 @@ class $modify(BGLHook, GJBaseGameLayer) {
         Notification::create(fmt::format("Desynced at {:.1f}% (off by {:.2f})", percent, off), NotificationIcon::Warning, 2.f)->show();
       }
     }
+  }
+
+  // What a start away from the level start looks like next to the recording:
+  // how far into a tick the game's clock is, and the recorded state of that frame.
+  void logMidStart(int macroFrame) {
+    auto& g = Global::get();
+
+    double raw = m_gameState.m_levelTime * Global::getTPS();
+    double phase = raw - std::floor(raw);
+
+    auto pos = m_player1->getPosition();
+    log::info("Start at macro frame {} ({:.3f} of a tick into it): P1 ({:.4f}, {:.4f}) yVel {:.4f}, {} earlier inputs not replayed",
+      macroFrame, phase, pos.x, pos.y, m_player1->m_yVelocity,
+      std::count_if(g.macro.inputs.begin(), g.macro.inputs.end(), [&](auto const& in) { return static_cast<int>(in.frame) < macroFrame; }));
+
+    auto it = std::lower_bound(g.macro.frameFixes.begin(), g.macro.frameFixes.end(), macroFrame,
+      [](auto const& fix, int f) { return fix.frame < f; });
+
+    if (it == g.macro.frameFixes.end() || it->frame != macroFrame) {
+      log::info("  The macro has no fix for this frame");
+      return;
+    }
+
+    log::info("  Recorded at this frame: ({:.4f}, {:.4f}) yVel {:.4f}, off by ({:.4f}, {:.4f}), fixes {}",
+      it->p1.pos.x, it->p1.pos.y, it->p1.yVel, pos.x - it->p1.pos.x, pos.y - it->p1.pos.y,
+      (g.frameFixes || g.inputFixes) ? "restore it" : "not applied in Vanilla");
   }
 
   void handlePlaying(int frame) {
@@ -603,11 +674,46 @@ class $modify(BGLHook, GJBaseGameLayer) {
       if (m_player1->m_isDead) return;
     }
 
+    // First step of an attempt that starts somewhere other than the level start or
+    // a practice checkpoint (the checkpoint case is handled below by respawnFrame).
+    bool midStart = g.attemptFirstStep && g.respawnFrame == -1 && macroFrame > 1;
+    g.attemptFirstStep = false;
+    g.midStartFrame = midStart ? macroFrame : -1;
+
+    if (midStart) logMidStart(macroFrame);
+
     // Fixes for this frame go first: they were recorded right before that
     // frame's presses, and restoring velocity after a press would undo it.
     applyFixes(macroFrame);
 
     m_fields->macroInput = true;
+
+    // Every input before this frame belongs to the run the macro was recorded in.
+    // Replaying them all in this one step would fire each press's own effect again
+    // (a ball flips gravity, a UFO flaps, a cube jumps) once per press, so they are
+    // skipped, and only the buttons the macro is holding at this frame get pressed.
+    if (midStart) {
+      struct Held { int button; bool player2; bool down; };
+      std::vector<Held> held;
+
+      while (g.currentAction < g.macro.inputs.size() && static_cast<int>(g.macro.inputs[g.currentAction].frame) < macroFrame) {
+        auto const& in = g.macro.inputs[g.currentAction];
+
+        auto it = std::find_if(held.begin(), held.end(), [&](Held const& h) { return h.button == in.button && h.player2 == in.player2; });
+        if (it == held.end()) held.push_back({ in.button, in.player2, in.down });
+        else it->down = in.down;
+
+        g.currentAction++;
+      }
+
+      for (auto const& h : held) {
+        if (!h.down) continue;
+
+        bool flag = Macro::flipControls() ? !h.player2 : h.player2;
+        GJBaseGameLayer::handleButton(true, h.button, flag);
+        g.safeMode = true;
+      }
+    }
 
     while (g.currentAction < g.macro.inputs.size() && macroFrame >= g.macro.inputs[g.currentAction].frame) {
       auto input = g.macro.inputs[g.currentAction];
@@ -629,6 +735,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     }
 
     g.respawnFrame = -1;
+    g.midStartFrame = -1;
     m_fields->macroInput = false;
 
     // Continue: macro done, hand over to recording.
