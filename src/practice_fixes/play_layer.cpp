@@ -135,6 +135,28 @@ class $modify(PlayLayer) {
     PlayerPracticeFixes::applyData(this->m_player1, p1Data, false);
     PlayerPracticeFixes::applyData(this->m_player2, p2Data, true);
 
+    // The first few respawns say what the checkpoint carried and what the
+    // player has now, so a desync after one can be traced to its state.
+    static int checkpointLogsLeft = 20;
+    if (checkpointLogsLeft > 0 && g.state == state::recording) {
+      checkpointLogsLeft--;
+
+      auto held = [](PlayerObject* player, int button) {
+        auto it = player->m_holdingButtons.find(button);
+        return it != player->m_holdingButtons.end() && it->second ? 1 : 0;
+      };
+
+      log::info("Checkpoint load at frame {}: saved rings {} used {} pads {} held {}/{}/{}; P1 now rings {} used {} pads {} held {}/{}/{} pos ({:.3f}, {:.3f})",
+        frame,
+        p1Data.m_touchedRings.size(), p1Data.m_usedRings.size(), p1Data.m_touchedForceIds.size(),
+        p1Data.m_holdingButtons.contains(1) && p1Data.m_holdingButtons.at(1) ? 1 : 0,
+        p1Data.m_holdingButtons.contains(2) && p1Data.m_holdingButtons.at(2) ? 1 : 0,
+        p1Data.m_holdingButtons.contains(3) && p1Data.m_holdingButtons.at(3) ? 1 : 0,
+        m_player1->m_touchedRings.size(), m_player1->m_usedRings.size(), m_player1->m_touchedForceIds.size(),
+        held(m_player1, 1), held(m_player1, 2), held(m_player1, 3),
+        m_player1->getPositionX(), m_player1->getPositionY());
+    }
+
     if (g.state != state::recording && g.mod->getSettingValue<bool>("macro_always_practice_fixes")) {
       this->m_player1->releaseButton(static_cast<PlayerButton>(1));
       this->m_player2->releaseButton(static_cast<PlayerButton>(1));

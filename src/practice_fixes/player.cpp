@@ -3,8 +3,6 @@
 PlayerData PlayerPracticeFixes::saveData(PlayerObject* player) {
     PlayerData data;
 
-    #ifdef GEODE_IS_WINDOWS
-
     data.m_rotateObjectsRelated.insert(player->m_rotateObjectsRelated.begin(), player->m_rotateObjectsRelated.end());
     data.m_potentialSlopeMap.insert(player->m_potentialSlopeMap.begin(), player->m_potentialSlopeMap.end());
     data.m_touchedRings.insert(player->m_touchedRings.begin(), player->m_touchedRings.end());
@@ -14,13 +12,6 @@ PlayerData PlayerPracticeFixes::saveData(PlayerObject* player) {
 
     for (const auto& el : player->m_playerFollowFloats)
         data.m_playerFollowFloats.push_back(el);
-
-    #else
-
-    // data.m_touchedForceIds = player->m_touchedForceIds;
-    // data.m_holdingButtons = player->m_holdingButtons;
-
-    #endif
 
     data.position = player->getPosition();
     data.rotation = player->getRotation();
@@ -267,8 +258,6 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, PlayerData data, bool 
         player->m_holdingRight = data.m_holdingRight;
     }
 
-    #ifdef GEODE_IS_WINDOWS
-
     player->m_rotateObjectsRelated.insert(data.m_rotateObjectsRelated.begin(), data.m_rotateObjectsRelated.end());
     player->m_potentialSlopeMap.insert(data.m_potentialSlopeMap.begin(), data.m_potentialSlopeMap.end());
     player->m_touchedRings.insert(data.m_touchedRings.begin(), data.m_touchedRings.end());
@@ -280,13 +269,6 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, PlayerData data, bool 
 
     for (const auto& el : data.m_playerFollowFloats)
         player->m_playerFollowFloats.push_back(el);
-
-    #else
-
-    // player->m_touchedForceIds = data.m_touchedForceIds;
-    // player->m_holdingButtons = data.m_holdingButtons;
-
-    #endif
 
     if (!isFakePlayer)
         player->m_mainLayer = data.m_mainLayer;
