@@ -253,6 +253,7 @@ class $modify(PlayLayer) {
       g.macro.frameFixes.clear();
       g.macro.deaths.clear();
       g.checkpoints.clear();
+      g.respawnLogsLeft = 20;
       g.macro.progressFrames = true;
 
       // The macro keeps the seed it's recorded with.
@@ -519,6 +520,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     bool twoPlayers = m_levelSettings->m_twoPlayerMode;
 
+    g.delayedCall = true;
+
     if (g.delayedFrameInput[0] == frame) {
       g.delayedFrameInput[0] = -1;
       // if ((g.heldButtons[0] && twoPlayers) || (!twoPlayers && (g.heldButtons[0] || g.heldButtons[3])))
@@ -553,6 +556,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
         }
       }
     }
+
+    g.delayedCall = false;
   }
 
   void handleRecording(int frame) {
@@ -929,6 +934,14 @@ class $modify(BGLHook, GJBaseGameLayer) {
     // no queueing, mirroring or recording (stepRecording does those itself).
     if (g.applyingLive)
       return GJBaseGameLayer::handleButton(hold, button, player2);
+
+    #ifdef GEODE_IS_MOBILE
+    // There are no keyboard events on a phone, so heldButtons (which the
+    // practice respawn fixes read to learn whether the player is still holding
+    // a button) would never leave "released". Follow the player's own clicks.
+    if (g.state != state::playing && !g.ignoreRecordAction && !g.delayedCall && button >= 1 && button <= 3)
+      g.heldButtons[(button - 1) + (player2 ? 0 : 3)] = hold;
+    #endif
 
     bool queueIt = g.state == state::recording && stepTiming() && !g.creatingTrajectory && !g.ignoreRecordAction;
 

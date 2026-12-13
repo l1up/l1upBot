@@ -10,6 +10,16 @@ void InputPracticeFixes::applyFixes(PlayLayer* pl, PlayerData p1Data, PlayerData
 
 	std::vector<button> foundButtons = findButtons();
 
+	if (g.respawnLogsLeft > 0) {
+		g.respawnLogsLeft--;
+		std::string last;
+		for (auto& b : foundButtons)
+			last += fmt::format(" [button {} {} {}]", b.button, b.player2 ? "P1" : "P2", b.down ? "held" : "released");
+		log::info("Respawn fix at frame {}: macro ends with{}; player holding J/L/R P1 {}/{}/{} P2 {}/{}/{}", frame,
+			last.empty() ? " nothing" : last,
+			g.heldButtons[0], g.heldButtons[1], g.heldButtons[2], g.heldButtons[3], g.heldButtons[4], g.heldButtons[5]);
+	}
+
 	std::vector<int> notFoundButtons = fixInputs(foundButtons, pl, p1Data, p2Data, frame);
 	for (auto& it : notFoundButtons) {
 		if ((g.heldButtons[it] && twoPlayers) || ((g.heldButtons[it] || g.heldButtons[it + (it >= 3 ? -3 : 3)]) && !twoPlayers)) {

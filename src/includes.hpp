@@ -186,6 +186,11 @@ public:
     int attemptLogsLeft = 0;
     bool applyingLive = false;
     bool syncHeldNext = false;
+    // True while the bot itself is sending a delayed press or release, so the
+    // held-button tracker doesn't mistake it for the player's own click.
+    bool delayedCall = false;
+    // Respawn-fix decisions still to log (see InputPracticeFixes::applyFixes).
+    int respawnLogsLeft = 20;
 
     // The game's own "Click Between Steps" option, remembered while a macro is
     // recording or playing so it can be put back afterwards.

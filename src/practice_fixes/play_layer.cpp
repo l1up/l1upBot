@@ -107,7 +107,14 @@ class $modify(PlayLayer) {
     if ((g.state != state::recording && !Mod::get()->getSettingValue<bool>("macro_always_practice_fixes")))
       return PlayLayer::loadFromCheckpoint(cp);
 
-    if (!g.checkpoints.contains(cp)) return PlayLayer::loadFromCheckpoint(cp);
+    if (!g.checkpoints.contains(cp)) {
+      if (g.state == state::recording && g.respawnLogsLeft > 0) {
+        g.respawnLogsLeft--;
+        log::warn("Checkpoint loaded at frame {} but the bot has no saved state for it ({} saved); the game's own restore is used",
+          Global::getCurrentFrame(), g.checkpoints.size());
+      }
+      return PlayLayer::loadFromCheckpoint(cp);
+    }
 
     Macro::resetVariables();
 
