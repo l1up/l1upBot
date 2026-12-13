@@ -188,6 +188,9 @@ class $modify(PlayLayer) {
 
     g.safeMode = false;
     g.desyncWarned = false;
+    g.startOffsetSet = false;
+    g.startOffset = cocos2d::CCPoint(0.f, 0.f);
+    g.startChecksLeft = 6;
 
     if (g.layoutMode)
       g.safeMode = true;
@@ -631,11 +634,27 @@ class $modify(BGLHook, GJBaseGameLayer) {
       if (!check || g.desyncWarned || fix.frame != macroFrame || atMidStart) continue;
       if (fix.p1.pos.x == 0.f || fix.p1.pos.y == 0.f) continue;
 
-      float off = ccpDistance(m_player1->getPosition(), fix.p1.pos);
+      cocos2d::CCPoint diff = m_player1->getPosition() - fix.p1.pos;
+
+      // From a start position the first compared frame sets the offset to measure from.
+      if (g.midStartRun && !g.startOffsetSet) {
+        g.startOffset = diff;
+        g.startOffsetSet = true;
+      }
+
+      float off = g.midStartRun ? ccpDistance(diff, g.startOffset) : ccpLength(diff);
+
+      if (g.startChecksLeft > 0) {
+        g.startChecksLeft--;
+        log::info("  Check at frame {}: P1 off ({:.4f}, {:.4f}) from the recording{}, drift {:.4f}",
+          fix.frame, diff.x, diff.y, g.midStartRun ? " (start position)" : "", off);
+      }
+
       if (off > 0.5f) {
         g.desyncWarned = true;
         float percent = pl->getCurrentPercent();
-        log::info("Desync at frame {} ({:.2f}%), off by {:.3f}", fix.frame, percent, off);
+        log::info("Desync at frame {} ({:.2f}%), off by {:.3f} (P1 off ({:.4f}, {:.4f}), started {:.4f}, {:.4f})",
+          fix.frame, percent, off, diff.x, diff.y, g.startOffset.x, g.startOffset.y);
         Notification::create(fmt::format("Desynced at {:.1f}% (off by {:.2f})", percent, off), NotificationIcon::Warning, 2.f)->show();
       }
     }
@@ -812,6 +831,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     bool midStart = firstStep && macroFrame > 2 && !(m_isPracticeMode && g.respawnFrame != -1);
     g.attemptFirstStep = false;
     g.midStartFrame = midStart ? macroFrame : -1;
+    if (firstStep) g.midStartRun = midStart;
 
     bool located = false;
     if (midStart) {

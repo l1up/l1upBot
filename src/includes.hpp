@@ -195,6 +195,12 @@ public:
     bool noclipPlayback = false;
     bool desyncCheck = true;
     bool desyncWarned = false;
+    // A start position never begins in the recorded state, so its check measures
+    // how far playback drifts from the offset it started with, not the offset.
+    bool midStartRun = false;
+    bool startOffsetSet = false;
+    cocos2d::CCPoint startOffset = {0.f, 0.f};
+    int startChecksLeft = 0;
     int frameFixesLimit = 240;
     bool frameFixes = false;
     bool inputFixes = false;
