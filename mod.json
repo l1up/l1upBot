@@ -4,7 +4,7 @@
 		"win": "2.2091",
 		"android": "2.2091"
 	},
-	"version": "2.1.0",
+	"version": "2.2.0",
 	"id": "l1up.l1upbot",
 	"name": "l1upBot",
 	"developer": "l1up",
@@ -213,6 +213,12 @@
 			"description": "Stops playing the macro when it ends.",
 			"type": "bool",
 			"default": true
+		},
+		"macro_legacy_fixes": {
+			"name": "Old Macro Fix Layout",
+			"description": "Saves frame fixes the old way, about 20 times bigger. Only needed to share macros with older versions of the bot, which can't read the compact fixes (their inputs still load).",
+			"type": "bool",
+			"default": false
 		}
 	},
 	"resources": {

@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "json.hpp"
+#include "fixcodec.hpp"
 
 #include <Geode/utils/VersionInfo.hpp>
 
@@ -19,7 +20,7 @@ std::vector<std::string> splitByChar(std::string str, char splitChar);
 // this bot's own format everywhere a macro is read.
 // Keep the version in step with mod.json.
 const std::string l1upBotName = "l1upBot";
-const std::string l1upBotVersion = "v2.0.0";
+const std::string l1upBotVersion = "v2.1.0";
 
 inline bool isOwnBot(std::string const& name) {
 	return name == "xdBot" || name == l1upBotName;
@@ -113,6 +114,10 @@ namespace gdr {
 
 		float framerate = 240.f;
 
+		// Save frame fixes in the compact binary block ("l1upFixes") instead of one
+		// msgpack map per fix. The inputs stay in the standard GDR layout either way.
+		bool compactFixes = true;
+
 		int seed = 0;
 		int coins = 0;
 
@@ -175,11 +180,13 @@ namespace gdr {
 			bool rotation = ver.find("beta.") == std::string::npos && ver.find("alpha.") == std::string::npos;
 			if (isOwnBot(replay.botInfo.name) && ver == "v2.0.0") rotation = true;
 
-			// bool offset = false;
-			int offset = isOwnBot(replay.botInfo.name) ? 1 : 0;
+			// Only macros xdBot itself wrote before 2.3.6 count frames one early.
+			// l1upBot's never did, whatever version number they carry, so they
+			// must not be shifted.
+			int offset = replay.botInfo.name == "xdBot" ? 1 : 0;
 
 			if (offset == 1) {
-				if (ver.front() == 'v') ver = ver.substr(1);
+				if (!ver.empty() && ver.front() == 'v') ver = ver.substr(1);
 
 				std::vector<std::string> splitVer = splitByChar(ver, '.');
 
@@ -211,6 +218,37 @@ namespace gdr {
 				input.parseExtension(inputJson.get<json::object_t>());
 
 				replay.inputs.push_back(input);
+			}
+
+			// Compact fixes (newer files). Anything that can't be read falls back
+			// to the plain "frameFixes" list if the file has one too.
+			if (replayJson.contains("l1upFixes") && replayJson["l1upFixes"].is_binary()) {
+				auto const& block = replayJson["l1upFixes"].get_binary();
+				std::vector<fixcodec::Row> rows;
+
+				if (fixcodec::decode(block.data(), block.size(), rows)) {
+					replay.frameFixes.reserve(rows.size());
+
+					for (auto const& row : rows) {
+						FrameFix frameFix;
+						frameFix.frame = row.frame + offset;
+
+						auto fill = [](FrameData& to, fixcodec::Player const& from) {
+							to.pos = ccp(from.x, from.y);
+							to.rotation = from.rot;
+							to.hasVel = from.hasVel;
+							to.yVel = from.yVel;
+							to.xVel = from.xVel;
+						};
+
+						fill(frameFix.p1, row.p1);
+						if (row.hasP2) fill(frameFix.p2, row.p2);
+
+						replay.frameFixes.push_back(frameFix);
+					}
+
+					return replay;
+				}
 			}
 
 			if (!replayJson.contains("frameFixes")) return replay;
@@ -282,6 +320,58 @@ namespace gdr {
 			return replay;
 		}
 
+		// The fixes as the plain list would store them: a fix with nothing in it is
+		// left out, and the second player is only kept when it has a position.
+		std::vector<fixcodec::Row> fixRows() const {
+			std::vector<fixcodec::Row> rows;
+			rows.reserve(frameFixes.size());
+
+			auto empty = [](FrameData const& d) {
+				return d.pos.x == 0.f && d.pos.y == 0.f && d.rotation == 0.f && !d.hasVel;
+			};
+
+			auto take = [](fixcodec::Player& to, FrameData const& from) {
+				to.x = from.pos.x;
+				to.y = from.pos.y;
+				to.rot = from.rotation;
+				to.hasVel = from.hasVel;
+				to.yVel = from.hasVel ? from.yVel : 0.0;
+				to.xVel = from.hasVel ? from.xVel : 0.0;
+			};
+
+			for (FrameFix const& fix : frameFixes) {
+				if (empty(fix.p1) && empty(fix.p2)) continue;
+
+				fixcodec::Row row;
+				row.frame = fix.frame;
+				take(row.p1, fix.p1);
+				row.hasP2 = fix.p2.pos.y != 0.f;
+				if (row.hasP2) take(row.p2, fix.p2);
+
+				rows.push_back(row);
+			}
+
+			return rows;
+		}
+
+		static bool sameRows(std::vector<fixcodec::Row> const& a, std::vector<fixcodec::Row> const& b) {
+			auto samePlayer = [](fixcodec::Player const& x, fixcodec::Player const& y) {
+				return std::memcmp(&x.x, &y.x, sizeof(float)) == 0 && std::memcmp(&x.y, &y.y, sizeof(float)) == 0
+					&& std::memcmp(&x.rot, &y.rot, sizeof(float)) == 0 && std::memcmp(&x.yVel, &y.yVel, sizeof(double)) == 0
+					&& std::memcmp(&x.xVel, &y.xVel, sizeof(double)) == 0 && x.hasVel == y.hasVel;
+			};
+
+			if (a.size() != b.size()) return false;
+
+			for (size_t i = 0; i < a.size(); i++) {
+				if (a[i].frame != b[i].frame || a[i].hasP2 != b[i].hasP2) return false;
+				if (!samePlayer(a[i].p1, b[i].p1)) return false;
+				if (a[i].hasP2 && !samePlayer(a[i].p2, b[i].p2)) return false;
+			}
+
+			return true;
+		}
+
 		std::vector<uint8_t> exportData(bool exportJson = false) {
 			json replayJson = saveExtension();
 			replayJson["gameVersion"] = gameVersion;
@@ -308,7 +398,24 @@ namespace gdr {
 				replayJson["inputs"].push_back(inputJson);
 			}
 
+			bool wroteCompact = false;
+
+			if (!exportJson && compactFixes && !frameFixes.empty()) {
+				std::vector<fixcodec::Row> rows = fixRows();
+				std::vector<uint8_t> block = fixcodec::encode(rows);
+
+				// Never trade the fixes for a smaller file: if what comes back isn't
+				// exactly what went in, write the plain list instead.
+				std::vector<fixcodec::Row> check;
+				if (fixcodec::decode(block.data(), block.size(), check) && sameRows(rows, check)) {
+					replayJson["l1upFixes"] = json::binary(std::move(block));
+					wroteCompact = true;
+				}
+			}
+
 			for (FrameFix const& frameFix : frameFixes) {
+				if (wroteCompact) break;
+
 				json frameFixJson;
 
 				json p1Json;

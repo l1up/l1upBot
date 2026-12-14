@@ -181,9 +181,14 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
     if (!f)
         return 20;
 
-    std::vector<gdr::FrameFix> frameFixes = g.macro.frameFixes;
+    // Fixes are written in the compact block unless the old layout is asked for
+    // (older versions of the bot only read that one).
+    g.macro.compactFixes = !g.mod->getSettingValue<bool>("macro_legacy_fixes");
 
     auto data = g.macro.exportData(json);
+
+    log::info("Macro saved: {} inputs, {} frame fixes, {} bytes ({})", g.macro.inputs.size(), g.macro.frameFixes.size(), data.size(),
+        json ? "json" : (g.macro.compactFixes ? "compact fixes" : "old fix layout"));
 
     f.write(reinterpret_cast<const char*>(data.data()), data.size());
 

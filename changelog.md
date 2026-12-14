@@ -1,3 +1,6 @@
+# 2.2.0
+* Reduced saved macro sizes
+
 # 2.1.0
 * 2.2091 Release
 * Android macro breaking fix!!
