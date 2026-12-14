@@ -314,8 +314,8 @@ namespace fixcodec {
 				// Same spacing as last time (the normal case): repeat the step. Otherwise
 				// scale it, as long as the numbers stay small enough to multiply.
 				if (before > 0 && now > 0 && now != before) {
-					bool small = step > -(1ll << 31) && step < (1ll << 31) && now < (1ll << 31);
-					if (small) step = step * now / before;
+					bool fits = step > -(1ll << 31) && step < (1ll << 31) && now < (1ll << 31);
+					if (fits) step = step * now / before;
 				}
 				return k1 + static_cast<uint64_t>(step);
 			}
