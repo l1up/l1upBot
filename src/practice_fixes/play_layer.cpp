@@ -155,11 +155,11 @@ class $modify(PlayLayer) {
 
       log::info("Checkpoint load at frame {}: saved rings {} used {} pads {} held {}/{}/{}; P1 now rings {} used {} pads {} held {}/{}/{} pos ({:.3f}, {:.3f})",
         frame,
-        p1Data.m_touchedRings.size(), p1Data.m_ringRelatedSet.size(), p1Data.m_jumpPadRelated.size(),
+        p1Data.m_touchedRings.size(), p1Data.m_usedRings.size(), p1Data.m_touchedForceIds.size(),
         p1Data.m_holdingButtons.contains(1) && p1Data.m_holdingButtons.at(1) ? 1 : 0,
         p1Data.m_holdingButtons.contains(2) && p1Data.m_holdingButtons.at(2) ? 1 : 0,
         p1Data.m_holdingButtons.contains(3) && p1Data.m_holdingButtons.at(3) ? 1 : 0,
-        m_player1->m_touchedRings.size(), m_player1->m_ringRelatedSet.size(), m_player1->m_jumpPadRelated.size(),
+        m_player1->m_touchedRings.size(), compat::usedRings(m_player1).size(), compat::touchedForceIds(m_player1).size(),
         held(m_player1, 1), held(m_player1, 2), held(m_player1, 3),
         m_player1->getPositionX(), m_player1->getPositionY());
     }

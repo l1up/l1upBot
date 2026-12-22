@@ -17,8 +17,8 @@ class $modify(PlayLayer) {
             m_fields->frameLabel->setString(("Frame: " + std::to_string(Global::getCurrentFrame())).c_str());
     }
 
-    bool init(GJGameLevel * level, bool b1, bool b2) {
-        if (!PlayLayer::init(level, b1, b2)) return false;
+    bool init(L1UP_PLAYLAYER_INIT_PARAMS) {
+        if (!PlayLayer::init(L1UP_PLAYLAYER_INIT_ARGS)) return false;
 
         Interface::addLabels(this);
 

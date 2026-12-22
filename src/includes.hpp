@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include "Compat.hpp"
 #include <Geode/utils/async.hpp>
 // #include <Geode/loader/SettingEvent.hpp>
 

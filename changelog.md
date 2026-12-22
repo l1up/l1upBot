@@ -1,5 +1,6 @@
 # 2.2.0
 * Reduced saved macro sizes
+* Builds for GD 2.2081 as well as 2.2091
 
 # 2.1.0
 * 2.2091 Release

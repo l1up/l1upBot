@@ -1,0 +1,62 @@
+name: Build for GD 2.2081
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "main"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+        - name: Windows
+          os: windows-latest
+          build-type: RelWithDebInfo
+
+        - name: Android32
+          os: ubuntu-latest
+          target: Android32
+
+        - name: Android64
+          os: ubuntu-latest
+          target: Android64
+
+    name: ${{ matrix.config.name }} (2.2081)
+    runs-on: ${{ matrix.config.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          path: targets/2.2081
+          # scripts/check_targets.py checks this matches targets/2.2081/mod.json.
+          sdk: 5.11.2
+          bindings: geode-sdk/bindings
+          build-config: ${{ matrix.config.build-type || 'Release' }}
+          export-pdb: true
+          # Geode v5.11.2 uses the newest bindings and Codegen by default, and those were changed
+          # for Geode v6. Pin the bindings to the last commit before v5.11.2's release and build
+          # Codegen from that same commit (the same setup as the GMD-GDLVL Bridge repo).
+          bindings-ref: 1605f500d053f8de122bf5c7dc6d17c24866e02e
+          configure-args: -DSKIP_BUILDING_CODEGEN=OFF
+          combine: true
+          target: ${{ matrix.config.target }}
+
+  package:
+    name: Package builds (2.2081)
+    runs-on: ubuntu-latest
+    needs: ['build']
+
+    steps:
+      - uses: geode-sdk/build-geode-mod/combine@main
+        id: build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l1upBot for GD 2.2081
+          path: ${{ steps.build.outputs.build-output }}

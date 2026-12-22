@@ -1,0 +1,240 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091"
+	},
+	"version": "2.2.0",
+	"id": "l1up.l1upbot",
+	"name": "l1upBot",
+	"developer": "l1up",
+	"description": "haha get it source",
+	"dependencies": {
+		"eclipse.ffmpeg-api": {
+			"version": ">=2.0.0",
+			"required": false
+		}
+	},
+	"incompatibilities": {
+		"zilko.xdbot": ">=1.0.0"
+	},
+	"settings": {
+		"button-setting": {
+			"type": "custom:button",
+			"name": "Open Menu"
+		},
+		"open_menu": {
+			"type": "keybind",
+			"name": "Open Menu",
+			"description": "Opens the l1upBot menu.",
+			"default": "Alt+F",
+			"migrate-from": "zilko.xdbot/open_menu"
+		},
+		"toggle_recording": {
+			"type": "keybind",
+			"name": "Record Macro",
+			"description": "Toggles recording.",
+			"default": "",
+			"migrate-from": "zilko.xdbot/toggle_recording"
+		},
+		"toggle_playing": {
+			"type": "keybind",
+			"name": "Play Macro",
+			"description": "Toggles playing.",
+			"default": "",
+			"migrate-from": "zilko.xdbot/toggle_playing"
+		},
+		"show_trajectory": {
+			"type": "keybind",
+			"name": "Show Trajectory",
+			"description": "Toggles Show Trajectory.",
+			"default": "Alt+T",
+			"migrate-from": "zilko.xdbot/show_trajectory"
+		},
+		"toggle_render": {
+			"type": "keybind",
+			"name": "Render",
+			"description": "Toggles rendering.",
+			"default": "",
+			"migrate-from": "zilko.xdbot/toggle_render"
+		},
+		"macro_lock_delta": {
+			"name": "Lock Delta",
+			"description": "Runs physics with a fixed step while recording or playing. Keeps macros consistent.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_real_time": {
+			"name": "Real Time",
+			"description": "Runs physics in real time while recording or playing, with any TPS.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_auto_safe_mode": {
+			"name": "Auto Safe Mode",
+			"description": "Turns on safe mode automatically when the bot affects the attempt.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_always_practice_fixes": {
+			"name": "Always Practice Fixes",
+			"description": "Applies practice fixes even when not recording.",
+			"type": "bool",
+			"default": false
+		},
+		"macro_align_start": {
+			"name": "Align Start Position",
+			"description": "When a macro plays from a start position: finds where in the macro the player is from its x position (the game's clock there is wrong when the level has speed portals the player never touches), and in Vanilla moves the player less than one step along x (and nothing else) so its steps line up with the recording's. A start position rarely lands on a physics step, which can make frame perfect clicks miss.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_auto_save": {
+			"name": "Enable Auto Saving",
+			"description": "Saves the macro automatically (set it up from the Autosaves button in the menu).",
+			"type": "bool",
+			"default": false
+		},
+		"macro_show_frame_label": {
+			"name": "Show Frame Label",
+			"description": "Shows the current frame on screen.",
+			"type": "bool",
+			"default": false
+		},
+		"macro_hide_playing_label": {
+			"name": "Hide Playing Label",
+			"description": "Hides the \"Playing\" label.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_hide_recording_label": {
+			"name": "Hide Recording Label",
+			"description": "Hides the \"Recording\" label.",
+			"type": "bool",
+			"default": false
+		},
+		"render_hide_labels": {
+			"name": "Hide Labels on Render",
+			"description": "Hides the bot's labels while rendering.",
+			"type": "bool",
+			"default": true
+		},
+		"menu_show_button": {
+			"name": "Button on Pause Menu",
+			"description": "Shows the bot's button on the pause menu.",
+			"type": "bool",
+			"default": true
+		},
+		"menu_pause_on_open": {
+			"name": "Pause on Open",
+			"description": "Pauses the game when the menu is opened.",
+			"type": "bool",
+			"default": false
+		},
+		"menu_show_cursor": {
+			"name": "Force Cursor on Open",
+			"description": "Shows the cursor when the menu is opened.",
+			"type": "bool",
+			"default": true
+		},
+		"endscreen_button": {
+			"name": "Button at Endscreen",
+			"description": "Shows the menu button at the endscreen.",
+			"type": "bool",
+			"default": true
+		},
+		"ffmpeg_path": {
+			"name": "ffmpeg.exe Path",
+			"description": "The path for ffmpeg.exe, needed to use render.",
+			"type": "file",
+			"default": "",
+			"platforms": [
+				"win"
+			]
+		},
+		"macros_folder": {
+			"name": "Macro Save Location",
+			"type": "folder",
+			"default": "{gd_dir}/macros"
+		},
+		"autosaves_folder": {
+			"name": "Auto Saves Location",
+			"type": "folder",
+			"default": "{gd_dir}/autosaves"
+		},
+		"render_folder": {
+			"name": "Render Save Location",
+			"type": "folder",
+			"default": "{gd_dir}/renders"
+		},
+		"background_color": {
+			"name": "Menu background color",
+			"type": "color",
+			"default": "#334499"
+		},
+		"editor_keybinds": {
+			"name": "Keybinds on editor",
+			"description": "Enables keybinds while on the level editor.",
+			"type": "bool",
+			"default": false
+		},
+		"disable_keybinds": {
+			"name": "Disable keybinds",
+			"description": "Disables all keybinds.",
+			"type": "bool",
+			"default": false
+		},
+		"recording_only_keybinds": {
+			"name": "Keybinds only while recording",
+			"description": "Keybinds only work while recording a macro.",
+			"type": "bool",
+			"default": false
+		},
+		"level_settings_button": {
+			"name": "Show Button At Settings",
+			"description": "Shows the l1upBot button in the level settings layer.",
+			"type": "bool",
+			"default": false
+		},
+		"restore_page": {
+			"name": "Restore Settings Page",
+			"description": "Saves the page you were in when you closed the menu.",
+			"type": "bool",
+			"default": true
+		},
+		"frame_fixes_limit": {
+			"name": "Frame Fixes Limit in FPS",
+			"description": "Limits how many frame fixes per second there will be.",
+			"type": "int",
+			"default": 240,
+			"min": 1
+		},
+		"auto_stop_playing": {
+			"name": "Auto Stop Playing",
+			"description": "Stops playing the macro when it ends.",
+			"type": "bool",
+			"default": true
+		},
+		"macro_legacy_fixes": {
+			"name": "Old Macro Fix Layout",
+			"description": "Saves frame fixes the old way, about 20 times bigger. Only needed to share macros with older versions of the bot, which can't read the compact fixes (their inputs still load).",
+			"type": "bool",
+			"default": false
+		}
+	},
+	"resources": {
+		"sprites": [
+			"../../resources/GJ_commentSide2_001_White.png",
+			"../../resources/GJ_commentTop2_001_White.png",
+			"../../resources/menu-button.png"
+		]
+	},
+	"links": {
+		"source": "https://github.com/l1up/l1upBot",
+		"community": "https://discord.gg/szhc354M9U"
+	},
+	"tags": [
+		"gameplay",
+		"utility",
+		"cheat"
+	]
+}

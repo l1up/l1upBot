@@ -67,3 +67,8 @@ build-*/
 
 # CLion
 /cmake-build-*/
+
+# Copied from the repo root by cmake/ModCommon.cmake
+targets/*/about.md
+targets/*/changelog.md
+targets/*/logo.png

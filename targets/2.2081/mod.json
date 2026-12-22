@@ -223,9 +223,9 @@
 	},
 	"resources": {
 		"sprites": [
-			"resources/GJ_commentSide2_001_White.png",
-			"resources/GJ_commentTop2_001_White.png",
-			"resources/menu-button.png"
+			"../../resources/GJ_commentSide2_001_White.png",
+			"../../resources/GJ_commentTop2_001_White.png",
+			"../../resources/menu-button.png"
 		]
 	},
 	"links": {
