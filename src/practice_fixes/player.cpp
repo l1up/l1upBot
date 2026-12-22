@@ -1,14 +1,26 @@
 #include "practice_fixes.hpp"
 
+// On Geode 5 the Android STL can't take a range from a container of another type,
+// so these are copied one element at a time.
+template <class To, class From>
+static void copyAll(To& to, From const& from) {
+    for (auto const& el : from) {
+        if constexpr (requires { el.first; })
+            to.emplace(el.first, el.second);
+        else
+            to.insert(el);
+    }
+}
+
 PlayerData PlayerPracticeFixes::saveData(PlayerObject* player) {
     PlayerData data;
 
-    data.m_rotateObjectsRelated.insert(player->m_rotateObjectsRelated.begin(), player->m_rotateObjectsRelated.end());
-    data.m_potentialSlopeMap.insert(player->m_potentialSlopeMap.begin(), player->m_potentialSlopeMap.end());
-    data.m_touchedRings.insert(player->m_touchedRings.begin(), player->m_touchedRings.end());
-    data.m_usedRings.insert(player->m_usedRings.begin(), player->m_usedRings.end());
-    data.m_touchedForceIds.insert(player->m_touchedForceIds.begin(), player->m_touchedForceIds.end());
-    data.m_holdingButtons.insert(player->m_holdingButtons.begin(), player->m_holdingButtons.end());
+    copyAll(data.m_rotateObjectsRelated, player->m_rotateObjectsRelated);
+    copyAll(data.m_potentialSlopeMap, player->m_potentialSlopeMap);
+    copyAll(data.m_touchedRings, player->m_touchedRings);
+    copyAll(data.m_ringRelatedSet, player->m_ringRelatedSet);
+    copyAll(data.m_jumpPadRelated, player->m_jumpPadRelated);
+    copyAll(data.m_holdingButtons, player->m_holdingButtons);
 
     for (const auto& el : player->m_playerFollowFloats)
         data.m_playerFollowFloats.push_back(el);
@@ -195,6 +207,9 @@ PlayerData PlayerPracticeFixes::saveData(PlayerObject* player) {
     data.m_unk838 = player->m_unk838;
     data.m_stateOnGround = player->m_stateOnGround;
     data.m_stateUnk = player->m_stateUnk;
+    data.m_stateNoStickX = player->m_stateNoStickX;
+    data.m_stateNoStickY = player->m_stateNoStickY;
+    data.m_stateUnk2 = player->m_stateUnk2;
     data.m_stateBoostX = player->m_stateBoostX;
     data.m_stateBoostY = player->m_stateBoostY;
     data.m_maybeStateForce2 = player->m_maybeStateForce2;
@@ -258,12 +273,12 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, PlayerData data, bool 
         player->m_holdingRight = data.m_holdingRight;
     }
 
-    player->m_rotateObjectsRelated.insert(data.m_rotateObjectsRelated.begin(), data.m_rotateObjectsRelated.end());
-    player->m_potentialSlopeMap.insert(data.m_potentialSlopeMap.begin(), data.m_potentialSlopeMap.end());
-    player->m_touchedRings.insert(data.m_touchedRings.begin(), data.m_touchedRings.end());
-    player->m_usedRings.insert(data.m_usedRings.begin(), data.m_usedRings.end());
-    player->m_touchedForceIds.insert(data.m_touchedForceIds.begin(), data.m_touchedForceIds.end());
-    player->m_holdingButtons.insert(data.m_holdingButtons.begin(), data.m_holdingButtons.end());
+    copyAll(player->m_rotateObjectsRelated, data.m_rotateObjectsRelated);
+    copyAll(player->m_potentialSlopeMap, data.m_potentialSlopeMap);
+    copyAll(player->m_touchedRings, data.m_touchedRings);
+    copyAll(player->m_ringRelatedSet, data.m_ringRelatedSet);
+    copyAll(player->m_jumpPadRelated, data.m_jumpPadRelated);
+    copyAll(player->m_holdingButtons, data.m_holdingButtons);
 
     player->m_playerFollowFloats.clear();
 
@@ -439,6 +454,9 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, PlayerData data, bool 
     player->m_unk838 = data.m_unk838;
     player->m_stateOnGround = data.m_stateOnGround;
     player->m_stateUnk = data.m_stateUnk;
+    player->m_stateNoStickX = data.m_stateNoStickX;
+    player->m_stateNoStickY = data.m_stateNoStickY;
+    player->m_stateUnk2 = data.m_stateUnk2;
     player->m_stateBoostX = data.m_stateBoostX;
     player->m_stateBoostY = data.m_stateBoostY;
     player->m_maybeStateForce2 = data.m_maybeStateForce2;

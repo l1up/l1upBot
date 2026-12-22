@@ -140,8 +140,8 @@ struct PlayerData {
     std::unordered_map<int, GJPointDouble> m_rotateObjectsRelated;
     std::unordered_map<int, GameObject*> m_potentialSlopeMap;
     std::unordered_set<int> m_touchedRings;
-    std::unordered_set<int> m_usedRings;
-    std::map<int, bool> m_touchedForceIds;
+    std::unordered_set<int> m_ringRelatedSet;
+    std::map<int, bool> m_jumpPadRelated;
     std::map<int, bool> m_holdingButtons;
     std::vector<float> m_playerFollowFloats;
     cocos2d::CCPoint position;
@@ -325,7 +325,10 @@ struct PlayerData {
     int m_followRelated;
     float m_unk838;
     int m_stateOnGround;
-    float m_stateUnk;
+    unsigned char m_stateUnk;
+    unsigned char m_stateNoStickX;
+    unsigned char m_stateNoStickY;
+    unsigned char m_stateUnk2;
     int m_stateBoostX;
     int m_stateBoostY;
     int m_maybeStateForce2;

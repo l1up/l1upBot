@@ -1,6 +1,6 @@
 #include "../includes.hpp"
 
-class AutoSaveLayer : public geode::Popup {
+class AutoSaveLayer : public geode::Popup, public TextInputDelegate {
 
 private:
 
@@ -13,7 +13,7 @@ private:
 
 	STATIC_CREATE(AutoSaveLayer, 250, 190)
 
-	void onTextChanged() {
+	void textChanged(CCTextInputNode*) override {
 		std::string str = intervalInput->getString();
 		float mins = geode::utils::numFromString<float>(str).unwrapOr(0.f);
 
@@ -60,9 +60,9 @@ private:
 		intervalInput->setPosition({169, 130});
 		intervalInput->setScale(0.675f);
 		intervalInput->setString(Mod::get()->getSavedValue<std::string>("autosave_interval").c_str());
-		intervalInput->setCallback([this](std::string const&) { onTextChanged(); });
-		intervalInput->setFilter("0123456789.");
-		intervalInput->setMaxCharCount(4);
+		intervalInput->getInputNode()->setDelegate(this);
+		intervalInput->getInputNode()->setAllowedChars("0123456789.");
+		intervalInput->getInputNode()->setMaxLabelLength(4);
 		m_mainLayer->addChild(intervalInput);
 
 		intervalToggle = CCMenuItemToggler::create(
@@ -104,7 +104,7 @@ private:
 		btn->setPosition({m_size.width / 2, 24});
 		m_buttonMenu->addChild(btn);
 
-		onTextChanged();
+		textChanged(nullptr);
 		updateInputs();
 
 		return true;
@@ -127,7 +127,13 @@ private:
 		intervalLbl->setOpacity(g.autosaveIntervalEnabled ? 255 : 100);
 		intervalLbl2->setOpacity(g.autosaveIntervalEnabled ? 255 : 100);
 		intervalInput->getBGSprite()->setOpacity(g.autosaveIntervalEnabled ? 90 : 30);
-		Utils::setInputActive(intervalInput, g.autosaveIntervalEnabled);
+		intervalInput->setEnabled(g.autosaveIntervalEnabled);
+		intervalInput->getInputNode()->m_textLabel->setOpacity(g.autosaveIntervalEnabled ? 255 : 100);
+		if (!g.autosaveIntervalEnabled) {
+			intervalInput->getInputNode()->detachWithIME();
+			intervalInput->getInputNode()->onClickTrackNode(false);
+			intervalInput->getInputNode()->m_cursor->setVisible(false);
+		}
 
 	}
 

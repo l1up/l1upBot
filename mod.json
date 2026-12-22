@@ -1,8 +1,8 @@
 {
-	"geode": "6.1.0",
+	"geode": "5.11.2",
 	"gd": {
-		"win": "2.2091",
-		"android": "2.2091"
+		"win": "2.2081",
+		"android": "2.2081"
 	},
 	"version": "2.2.0",
 	"id": "l1up.l1upbot",

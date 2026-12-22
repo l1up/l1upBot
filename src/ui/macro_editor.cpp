@@ -245,9 +245,9 @@ bool MacroEditLayer::setup() {
     menu->addChild(lbl);
 
     pageInput = TextInput::create(36, "0");
-    pageInput->setFilter("0123456789");
-    pageInput->setMaxCharCount(5);
-    pageInput->setCallback([this](std::string const& text) { onPageTextChanged(text); });
+    pageInput->getInputNode()->setAllowedChars("0123456789");
+    pageInput->getInputNode()->setMaxLabelLength(5);
+    pageInput->getInputNode()->setDelegate(this);
     pageInput->setPosition({23.5, 91});
     pageInput->setScale(0.55f);
     menu->addChild(pageInput);
@@ -270,9 +270,9 @@ bool MacroEditLayer::setup() {
     frameInput = TextInput::create(70, "236");
     frameInput->setPosition({xPos + 91, yPos});
     frameInput->setScale(0.625f);
-    frameInput->setFilter("0123456789");
-    frameInput->setMaxCharCount(8);
-    frameInput->setCallback([this](std::string const& text) { onFrameTextChanged(text); });
+    frameInput->getInputNode()->setAllowedChars("0123456789");
+    frameInput->getInputNode()->setMaxLabelLength(8);
+    frameInput->getInputNode()->setDelegate(this);
     selectedInputMenu->addChild(frameInput);
 
     spr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
@@ -541,23 +541,31 @@ InputText MacroEditLayer::getInputText(input input) {
     return ret;
 }
 
-void MacroEditLayer::onPageTextChanged(std::string const& text) {
-    if (!editLayer || text.empty()) return;
+void MacroEditLayer::textChanged(CCTextInputNode* input) {
+    if (!input || !editLayer) return;
 
-    int page = std::stoi(text);
+    std::string text = input->getString();
 
-    if (page <= 0) return;
+    if (text == "") return;
 
-    editLayer->loadPage(page);
-    editLayer->reSelectInput();
-}
+    if (input == editLayer->pageInput->getInputNode()) {
+        int page = std::stoi(text);
 
-void MacroEditLayer::onFrameTextChanged(std::string const& text) {
-    if (!editLayer || text.empty()) return;
+        if (page <= 0) return;
 
-    int frame = std::stoi(text);
+        editLayer->loadPage(page);
+        editLayer->reSelectInput();
 
-    editLayer->changeSelectedInputFrame(frame, false);
+        return;
+    }
+
+    if (input == editLayer->frameInput->getInputNode()) {
+        int frame = std::stoi(text);
+
+        editLayer->changeSelectedInputFrame(frame, false);
+
+        return;
+    }
 }
 
 void MacroEditLayer::updatePageInputs(int page) {

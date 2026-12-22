@@ -2,7 +2,6 @@
 #pragma once
 
 #include "../includes.hpp"
-#include <asp/fs/std.hpp>
 
 class Utils {
 public:
@@ -33,16 +32,6 @@ public:
 
     // UTF-8 string to a filesystem path (wide on Windows, as-is elsewhere).
     static std::filesystem::path toPath(const std::string& str);
-
-    // Geode 6 hands out asp::fs::Path; the rest of the mod works with std::filesystem.
-    static std::filesystem::path toStd(asp::fs::PathView path);
-    static asp::fs::Path fromStd(const std::filesystem::path& path);
-
-    // Greys a geode::TextInput out (or back in) and drops the keyboard from it.
-    static void setInputActive(geode::TextInput* input, bool active);
-
-    // Value of a path setting of this mod as a std::filesystem::path.
-    static std::filesystem::path getPathSetting(const char* key);
 
     static std::wstring widen(const char* str);
     static inline auto widen(const std::string& str) {

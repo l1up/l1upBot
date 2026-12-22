@@ -1,7 +1,7 @@
 #include "../includes.hpp"
 #include "../hacks/show_trajectory.hpp"
 
-class TrajectorySettingsLayer : public geode::Popup {
+class TrajectorySettingsLayer : public geode::Popup, public TextInputDelegate {
 
 public:
 
@@ -55,8 +55,8 @@ private:
 		input = TextInput::create(50.f, "0");
 		input->setPosition({68, 56});
 		input->setScale(0.65f);
-		input->setFilter("0123456789");
-		input->setCallback([this](std::string const&) { onTextChanged(); });
+		input->getInputNode()->setAllowedChars("0123456789");
+		input->getInputNode()->setDelegate(this);
 		input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
 		m_mainLayer->addChild(input);
 
@@ -113,7 +113,7 @@ private:
 		input->setString("240");
 
 		updateColor({});
-		onTextChanged();
+		textChanged(nullptr);
 	}
 
 	void openColorPicker(CCObject* obj) {
@@ -134,7 +134,7 @@ private:
 		Mod::get()->setSavedValue("trajectory_color2", ShowTrajectory::ccc3BFromccc4F(t.color2));
 	}
 
-	void onTextChanged() {
+	void textChanged(CCTextInputNode*) override {
 		std::string str = input->getString();
 		int length = geode::utils::numFromString<int>(str).unwrapOr(0);
 
