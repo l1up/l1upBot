@@ -70,14 +70,13 @@ namespace compat {
 #endif
     }
 
-    // The game caches the ceiling height every step in 2.2091. Older versions
-    // have no such field (nullptr).
-    inline float* cachedMaxPortalY(GJBaseGameLayer* layer) {
+    // The ceiling height the game caches every step. Same field in both
+    // versions, it just has no name yet in the 2.2081 bindings.
+    inline float& cachedMaxPortalY(GJBaseGameLayer* layer) {
 #if L1UP_GD_2091
-        return &layer->m_gameState.m_maxPortalY;
+        return layer->m_gameState.m_maxPortalY;
 #else
-        (void)layer;
-        return nullptr;
+        return layer->m_gameState.m_unkUint17;
 #endif
     }
 

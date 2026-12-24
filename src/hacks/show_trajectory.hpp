@@ -99,13 +99,27 @@ public:
     // ball, ufo, wave, spider, swing).
     static bool isBoundedMode(int portalType);
 
-    // The game keeps the floor / ceiling height in one global ("portal Y") that
-    // only changes when a real player passes a portal. These let the line use
-    // the height of the portal it is about to pass instead of a stale one.
-    static void calibratePortalY(PlayLayer* pl);
-    static float portalYFor(GameObject* portal);
-    static void overridePortalY(GJBaseGameLayer* layer, float portalY);
-    static void restorePortalY(GJBaseGameLayer* layer);
+    // Floor and ceiling. The game keeps one pair for the whole level, and it
+    // only changes when a real player passes a game-mode portal. A line that
+    // passes one uses the pair that portal would set.
+    struct Bounds {
+        float portalPosY; // where the portal was; a moved portal is worked out again
+        float floor;
+        float ceiling;
+        float portalY;    // what the game itself stores
+        float modeHeight;
+    };
+
+    static void learnBounds(PlayLayer* pl);
+    static void applyBounds(GJBaseGameLayer* layer, PlayerObject* fake, GameObject* portal, int type);
+    static void restoreBounds(GJBaseGameLayer* layer);
+
+    // Puts the fake player back in the real player's mode, size and gravity
+    // through the game's own functions (its last line may have changed them).
+    static void alignFake(PlayerObject* fake, PlayerObject* real);
+
+    // The fake players' own particles and trails live in the real level.
+    static void hideFakeVisuals(PlayerObject* fake);
 
     // Gives each fake player its own "touching rings" list (the practice-fix
     // data copy would otherwise point it at the real player's list).
@@ -152,20 +166,32 @@ public:
     // hand-made box test, kept for setups where a noclip mod objects.
     bool gameHazards = true;
 
-    // Floor / ceiling height learned from portals a real player passed, and
-    // the usual distance between a portal and the height the game stores.
-    std::unordered_map<GameObject*, float> learnedPortalY;
-    float portalYDelta = 0.f;
+    // Bounds the game really used for the portals a player has passed.
+    std::unordered_map<GameObject*, Bounds> learnedBounds;
     GameObject* lastRealPortal = nullptr;
     std::chrono::steady_clock::time_point lastRealPortalTime;
     bool lastRealPortalLearned = true;
 
-    // The simulation changed the game's portal Y; restore it afterwards.
-    bool portalYOverridden = false;
+    // Bounds of the line being simulated. While boundsActive is set, the game's
+    // own getMinPortalY / getMaxPortalY answer with these.
+    bool boundsSaved = false;
+    bool boundsActive = false;
+    float boundsFloor = 0.f;
+    float boundsCeiling = 0.f;
     float savedPortalY = 0.f;
+    float savedModeHeight = 0.f;
     float savedCachedMaxY = 0.f;
+    bool savedFreeMode = false;
+
+    // The real players' "is touching" list while the simulation runs.
+    std::vector<std::pair<std::pair<int, int>, int>> realTouches;
+
+    // Everything the game tried to show during the simulation (see swallowChild).
+    std::vector<geode::Ref<cocos2d::CCNode>> swallowed;
+    int mutedCount = 0;
 
     // State of the line being simulated right now.
+    PlayerObject* lineReal = nullptr;
     bool holdLine = false;
     bool firingSpecial = false; // the simulation itself is activating a pad / orb
     bool seeding = false;
