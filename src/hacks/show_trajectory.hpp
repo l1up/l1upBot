@@ -4,6 +4,10 @@
 #include "../practice_fixes/practice_fixes.hpp"
 #include "layout_mode.hpp"
 
+#include <chrono>
+#include <unordered_map>
+#include <unordered_set>
+
 const std::unordered_set<int> portalIDs = { 101, 99, 11, 10, 200, 201, 202, 203, 1334 };
 const std::unordered_set<int> collectibleIDs = { 1329,1275,1587,1589,1598,1614,3601,4401,4402,4403,4404,4405,4406,4407,4408,4409,4410,4411,4412,4413,4414,4415,4416,4417,4418,4419,4420,4421,4422,4423,4424,4425,4426,4427,4428,4429,4430,4431,4432,4433,4434,4435,4436,4437,4438,4439,4440,4441,4442,4443,4444,4445,4446,4447,4448,4449,4450,4451,4452,4453,4454,4455,4456,4457,4458,4459,4460,4461,4462,4463,4464,4465,4466,4467,4468,4469,4470,4471,4472,4473,4474,4475,4476,4477,4478,4479,4480,4481,4482,4483,4484,4485,4486,4487,4488,4538,4489,4490,4491,4492,4493,4494,4495,4496,4497,4537,4498,4499,4500,4501,4502,4503,4504,4505,4506,4507,4508,4509,4510,4511,4512,4513,4514,4515,4516,4517,4518,4519,4520,4521,4522,4523,4524,4525,4526,4527,4528,4529,4530,4531,4532,4533,4534,4535,4536,4539 };
 const std::unordered_set<int> objectTypes = { 0, 2, 47, 25 };
@@ -17,10 +21,11 @@ namespace trajtype {
         return type == 8 || type == 9 || type == 10 || type == 34 || type == 44;
     }
 
-    // Orbs: yellow, pink, gravity, green, drop, red, custom, dash, gravity dash, spider.
+    // Orbs: yellow, pink, gravity, green, drop, red, dash, gravity dash, spider.
+    // (Custom orbs only trigger groups, they never move the player.)
     inline bool isOrb(int type) {
         return type == 11 || type == 12 || type == 13 || type == 29 || type == 32
-            || type == 35 || type == 36 || type == 37 || type == 38 || type == 43;
+            || type == 35 || type == 37 || type == 38 || type == 43;
     }
 
     // Game-mode portals: ship, cube, ball, ufo, wave, robot, spider, swing.
@@ -90,6 +95,18 @@ public:
 
     static void applyModePortal(PlayerObject* player, int type);
 
+    // Game-mode portals that change the height of the floor and ceiling (ship,
+    // ball, ufo, wave, spider, swing).
+    static bool isBoundedMode(int portalType);
+
+    // The game keeps the floor / ceiling height in one global ("portal Y") that
+    // only changes when a real player passes a portal. These let the line use
+    // the height of the portal it is about to pass instead of a stale one.
+    static void calibratePortalY(PlayLayer* pl);
+    static float portalYFor(GameObject* portal);
+    static void overridePortalY(GJBaseGameLayer* layer, float portalY);
+    static void restorePortalY(GJBaseGameLayer* layer);
+
     // Gives each fake player its own "touching rings" list (the practice-fix
     // data copy would otherwise point it at the real player's list).
     static void ownTouchingRings(PlayerObject* fake, PlayerObject* real);
@@ -135,11 +152,24 @@ public:
     // hand-made box test, kept for setups where a noclip mod objects.
     bool gameHazards = true;
 
+    // Floor / ceiling height learned from portals a real player passed, and
+    // the usual distance between a portal and the height the game stores.
+    std::unordered_map<GameObject*, float> learnedPortalY;
+    float portalYDelta = 0.f;
+    GameObject* lastRealPortal = nullptr;
+    std::chrono::steady_clock::time_point lastRealPortalTime;
+    bool lastRealPortalLearned = true;
+
+    // The simulation changed the game's portal Y; restore it afterwards.
+    bool portalYOverridden = false;
+    float savedPortalY = 0.f;
+    float savedCachedMaxY = 0.f;
+
     // State of the line being simulated right now.
     bool holdLine = false;
     bool firingSpecial = false; // the simulation itself is activating a pad / orb
     bool seeding = false;
-    bool effectsMayLeak = false; // something with visuals fired this frame
+    bool orbFired = false; // this line already clicked its one orb
 
     // Objects the fake player overlapped on the previous / current physics
     // sub-step, so a pad or portal fires once per touch, not every tick.

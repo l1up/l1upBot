@@ -70,6 +70,17 @@ namespace compat {
 #endif
     }
 
+    // The game caches the ceiling height every step in 2.2091. Older versions
+    // have no such field (nullptr).
+    inline float* cachedMaxPortalY(GJBaseGameLayer* layer) {
+#if L1UP_GD_2091
+        return &layer->m_gameState.m_maxPortalY;
+#else
+        (void)layer;
+        return nullptr;
+#endif
+    }
+
     // Copies every element of `from` into `to`, keeping what `to` already has.
     // Geode 5's Android STL can't insert a range that comes from a different
     // container type, so there it is done one element at a time.
