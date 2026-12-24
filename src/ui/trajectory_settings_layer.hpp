@@ -5,7 +5,7 @@ class TrajectorySettingsLayer : public geode::Popup, public compat::InputOwner {
 
 public:
 
-	STATIC_CREATE(TrajectorySettingsLayer, 260, 270)
+	STATIC_CREATE(TrajectorySettingsLayer, 260, 310)
 	
 	void open(CCObject*) {
 		create()->show();
@@ -18,14 +18,19 @@ private:
 		const char* label;
 		const char* key;
 		bool ShowTrajectory::* member;
+		bool defaultValue;
 	};
 
-	static constexpr Flag flags[5] = {
-		{ "Player 1", "trajectory_player1", &ShowTrajectory::player1Enabled },
-		{ "Player 2", "trajectory_player2", &ShowTrajectory::player2Enabled },
-		{ "Pads", "trajectory_pads", &ShowTrajectory::simPads },
-		{ "Orbs", "trajectory_orbs", &ShowTrajectory::simOrbs },
-		{ "Portals", "trajectory_portals", &ShowTrajectory::simPortals }
+	static constexpr int flagCount = 7;
+
+	static constexpr Flag flags[flagCount] = {
+		{ "Player 1", "trajectory_player1", &ShowTrajectory::player1Enabled, true },
+		{ "Player 2", "trajectory_player2", &ShowTrajectory::player2Enabled, true },
+		{ "Pads", "trajectory_pads", &ShowTrajectory::simPads, true },
+		{ "Orbs", "trajectory_orbs", &ShowTrajectory::simOrbs, true },
+		{ "Portals", "trajectory_portals", &ShowTrajectory::simPortals, true },
+		{ "Game Hazards", "trajectory_game_hazards", &ShowTrajectory::gameHazards, true },
+		{ "Debug Log", "trajectory_debug_log", &ShowTrajectory::debugLog, false }
 	};
 
 	ColorChannelSprite* color1 = nullptr;
@@ -33,7 +38,7 @@ private:
 
 	TextInput* input = nullptr;
 
-	CCMenuItemToggler* flagToggles[5] = {};
+	CCMenuItemToggler* flagToggles[flagCount] = {};
 	
 	void addLabel(const char* text, float x, float y) {
 		CCLabelBMFont* lbl = CCLabelBMFont::create(text, "bigFont.fnt");
@@ -63,8 +68,8 @@ private:
 		float right = m_size.width - 68.f;
 
 		// Colors
-		addLabel("Primary Color", left, 220);
-		addLabel("Secondary Color", right, 220);
+		addLabel("Primary Color", left, 260);
+		addLabel("Secondary Color", right, 260);
 
 		color1 = ColorChannelSprite::create();
 		color1->setColor(ShowTrajectory::ccc3BFromccc4F(ShowTrajectory::get().color1));
@@ -75,7 +80,7 @@ private:
 			this,
 			menu_selector(TrajectorySettingsLayer::openColorPicker)
 		);
-		colorButton->setPosition({left, 203});
+		colorButton->setPosition({left, 243});
 		colorButton->setTag(1);
 		m_buttonMenu->addChild(colorButton);
 
@@ -88,36 +93,40 @@ private:
 			this,
 			menu_selector(TrajectorySettingsLayer::openColorPicker)
 		);
-		colorButton->setPosition({right, 203});
+		colorButton->setPosition({right, 243});
 		m_buttonMenu->addChild(colorButton);
 
 		// Length / both sides
-		addLabel("Trajectory Length", left, 171);
+		addLabel("Trajectory Length", left, 211);
 
 		input = TextInput::create(50.f, "0");
-		input->setPosition({left, 150});
+		input->setPosition({left, 190});
 		input->setScale(0.65f);
 		compat::setInputFilter(input, "0123456789");
 		compat::onInputChanged(this, input, [this](std::string const&) { onTextChanged(); });
 		input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
 		m_mainLayer->addChild(input);
 
-		addLabel("Both Sides", right, 171);
-		addToggle(right, 150, menu_selector(TrajectorySettingsLayer::onToggle), Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
+		addLabel("Both Sides", right, 211);
+		addToggle(right, 190, menu_selector(TrajectorySettingsLayer::onToggle), Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
 
 		// Which players get a line
-		addLabel("Player 1", left, 122);
-		addLabel("Player 2", right, 122);
+		addLabel("Player 1", left, 162);
+		addLabel("Player 2", right, 162);
 
 		// What the simulation reacts to
 		float cols[3] = { 52.f, m_size.width / 2.f, m_size.width - 52.f };
 		for (int i = 2; i < 5; i++)
-			addLabel(flags[i].label, cols[i - 2], 73);
+			addLabel(flags[i].label, cols[i - 2], 113);
+
+		// How hazards are checked, and the developer log
+		addLabel("Game Hazards", left, 64);
+		addLabel("Debug Log", right, 64);
 
 		auto& t = ShowTrajectory::get();
-		for (int i = 0; i < 5; i++) {
-			float x = i < 2 ? (i == 0 ? left : right) : cols[i - 2];
-			float y = i < 2 ? 102 : 54;
+		for (int i = 0; i < flagCount; i++) {
+			float x = i == 0 ? left : i == 1 ? right : i < 5 ? cols[i - 2] : (i == 5 ? left : right);
+			float y = i < 2 ? 142 : i < 5 ? 94 : 45;
 
 			flagToggles[i] = addToggle(x, y, menu_selector(TrajectorySettingsLayer::onFlag), t.*(flags[i].member));
 			flagToggles[i]->setTag(i);
@@ -148,7 +157,7 @@ private:
 	void onFlag(CCObject* obj) {
 		CCMenuItemToggler* toggle = static_cast<CCMenuItemToggler*>(obj);
 		int index = toggle->getTag();
-		if (index < 0 || index >= 5) return;
+		if (index < 0 || index >= flagCount) return;
 
 		bool value = !toggle->isToggled();
 		ShowTrajectory::get().*(flags[index].member) = value;
@@ -160,11 +169,11 @@ private:
 		color2->setColor(ccc3(130, 8, 8));
 		input->setString("240");
 
-		// Every player and object type back on.
-		for (int i = 0; i < 5; i++) {
-			flagToggles[i]->toggle(true);
-			ShowTrajectory::get().*(flags[i].member) = true;
-			Mod::get()->setSavedValue(flags[i].key, true);
+		// Every player, object type and option back to its default.
+		for (int i = 0; i < flagCount; i++) {
+			flagToggles[i]->toggle(flags[i].defaultValue);
+			ShowTrajectory::get().*(flags[i].member) = flags[i].defaultValue;
+			Mod::get()->setSavedValue(flags[i].key, flags[i].defaultValue);
 		}
 
 		updateColor({});

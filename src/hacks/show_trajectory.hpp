@@ -82,7 +82,7 @@ public:
 
     static void handlePortal(PlayerObject* player, int id);
 
-    static bool touchesHazard(PlayerObject* player, const std::vector<GameObject*>& hazards);
+    static bool touchesHazard(GJBaseGameLayer* layer, PlayerObject* player, const std::vector<GameObject*>& hazards);
 
     // Simulated interactions with pads, orbs and game-mode portals. Called
     // from the collision hook for the fake player only.
@@ -130,10 +130,16 @@ public:
     bool simOrbs = true;
     bool simPortals = true;
 
+    // true: hazards go through the game's own collision code (exact for every
+    // hitbox shape; deaths are swallowed in destroyPlayer). false: the older
+    // hand-made box test, kept for setups where a noclip mod objects.
+    bool gameHazards = true;
+
     // State of the line being simulated right now.
     bool holdLine = false;
-    bool firingRing = false;
+    bool firingSpecial = false; // the simulation itself is activating a pad / orb
     bool seeding = false;
+    bool effectsMayLeak = false; // something with visuals fired this frame
 
     // Objects the fake player overlapped on the previous / current physics
     // sub-step, so a pad or portal fires once per touch, not every tick.
@@ -161,6 +167,8 @@ public:
 
     // Optional frame-time log (saved value "trajectory_debug_log").
     bool debugLog = false;
+    int debugEventsLeft = 0;
+    int debugFrameCounter = 0;
     double debugAccumMs = 0.0;
     int debugFrames = 0;
     int debugSegments = 0;
