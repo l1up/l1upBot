@@ -416,7 +416,12 @@ RingObject* ShowTrajectory::ringCopy(RingObject* ring) {
     copy->m_objectRadius = ring->m_objectRadius;
 
     copy->setPosition(ring->getPosition());
-    copy->setRotation(ring->getRotation());
+    copy->setRotationX(ring->getRotationX());
+    copy->setRotationY(ring->getRotationY());
+    copy->m_startRotationX = ring->m_startRotationX;
+    copy->m_startRotationY = ring->m_startRotationY;
+    copy->m_rotationXOffset = ring->m_rotationXOffset;
+    copy->m_rotationYOffset = ring->m_rotationYOffset;
     if (copy->m_isFlipX != ring->m_isFlipX) copy->setFlipX(ring->m_isFlipX);
     if (copy->m_isFlipY != ring->m_isFlipY) copy->setFlipY(ring->m_isFlipY);
     copy->m_isObjectRectDirty = true;
@@ -503,16 +508,14 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     // through the game, then the real player's numbers are put back over it.
     bool dashing = realPlayer->m_isDashing && realPlayer->m_dashRing;
     if (dashing) {
-        if (auto* copy = typeinfo_cast<DashRingObject*>(ringCopy(realPlayer->m_dashRing))) {
-            fakePlayer->startDashing(copy);
-            syncFake();
-            fakePlayer->m_dashRing = copy;
-        }
+        // The real orb: starting a dash only reads its direction.
+        fakePlayer->startDashing(realPlayer->m_dashRing);
+        syncFake();
         fakePlayer->m_isDashing = true;
     }
 
     t.cancelTrajectory = false;
-    t.orbFired = false;
+    t.orbFired = dashing; // the button is already held, there is no new click
     t.holdLine = hold;
     t.lineReal = realPlayer;
     t.firingSpecial = false;
@@ -530,6 +533,12 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     float sub = t.realDelta > 0.f ? t.realDelta : tick;
     int subSteps = std::clamp(static_cast<int>(std::round(tick / sub)), 1, 4);
     float stepDelta = tick / subSteps;
+
+    fakePlayer->m_isObjectRectDirty = true;
+    t.beforeClick = {
+        fakePlayer->GameObject::getObjectRect(), fakePlayer->getPosition(), fakePlayer->m_position,
+        fakePlayer->m_yVelocity, fakePlayer->m_isUpsideDown, fakePlayer->m_isOnGround
+    };
 
     // Same order as a real tick: input, move, collide, rotate.
     if (hold) {
@@ -571,6 +580,18 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
             t.scratchSpecials.clear();
             t.touchedPortals.clear();
             pl->checkCollisions(fakePlayer, stepDelta, false);
+
+            // A spider's click may have moved it away from the orb it is in, so
+            // the orbs the real player is inside of are always looked at.
+            if (t.seeding && hold && !dashing && t.simOrbs && realPlayer->m_touchingRings) {
+                auto* rings = realPlayer->m_touchingRings;
+                for (unsigned r = 0; r < rings->count(); r++) {
+                    auto* ring = typeinfo_cast<RingObject*>(rings->objectAtIndex(r));
+                    if (ring && trajtype::isOrb(static_cast<int>(ring->m_objectType)))
+                        t.scratchSpecials.push_back(ring);
+                }
+            }
+
             if (!t.cancelTrajectory && !(t.scratchSpecials.empty() && t.touchedPortals.empty()))
                 touchSpecials(pl, fakePlayer);
             t.seeding = false;
@@ -876,6 +897,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
     // The orb the player is inside of (the closest one), fired after the rest.
     GameObject* bestOrb = nullptr;
     float bestDist = FLT_MAX;
+    bool bestTookClick = false;
 
     // Pads first: a size portal touched on the same step would shrink the
     // player off a pad it is standing on.
@@ -893,7 +915,9 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         // jump that has to skip an orb still shows.
         if (orb && !t.seeding) continue;
 
-        if (!touchesHitbox(layer, fake, playerRect, obj)) continue;
+        // Inside the orb already when the button goes down: the orb takes the click.
+        bool tookClick = orb && touchesHitbox(layer, fake, t.beforeClick.rect, obj);
+        if (!tookClick && !touchesHitbox(layer, fake, playerRect, obj)) continue;
 
         // Fire once per touch: not while the player stays inside, and not for
         // a pad or portal the real game already handled before the first sub-step.
@@ -918,6 +942,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             if (dist2 < bestDist) {
                 bestDist = dist2;
                 bestOrb = ring;
+                bestTookClick = tookClick;
             }
         }
         else if (trajtype::isPad(type)) {
@@ -972,6 +997,32 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         ring->m_activatedByPlayer2 = false;
         if (!fake->m_touchingRings->containsObject(ring)) fake->m_touchingRings->addObject(ring);
         layer->m_gameState.m_activatedObjectIDs.clear(); // always a new touch
+
+        // Ball, swing and spider flip gravity on a click. The real game gives
+        // the click to the orb instead; without this an orb that flips gravity
+        // too would flip it straight back.
+        bool undone = false;
+        if (bestTookClick && fake->m_isUpsideDown != t.beforeClick.upsideDown) {
+            fake->flipGravity(t.beforeClick.upsideDown, true);
+
+            // Only along the direction gravity pulls: the step forward stays.
+            auto pos = fake->getPosition();
+            auto absolute = fake->m_position;
+            if (fake->m_isSideways) {
+                pos.x = t.beforeClick.position.x;
+                absolute.x = t.beforeClick.absolute.x;
+            }
+            else {
+                pos.y = t.beforeClick.position.y;
+                absolute.y = t.beforeClick.absolute.y;
+            }
+            fake->setPosition(pos);
+            fake->m_position = absolute;
+            fake->m_yVelocity = t.beforeClick.yVelocity;
+            fake->m_isOnGround = t.beforeClick.onGround;
+            undone = true;
+        }
+
         t.firingSpecial = true;
 
         // 1. The game's own click on a ring, without its touch checks.
@@ -994,10 +1045,19 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             }
         }
 
+        // The copy can't be trusted for the direction of a dash: take it from
+        // the real orb. This only reads the orb, it is not a touch.
+        auto* dashOrb = typeinfo_cast<DashRingObject*>(bestOrb);
+        if (dashOrb && fake->m_isDashing) {
+            fake->m_isDashing = false;
+            fake->startDashing(dashOrb);
+            fake->m_isDashing = true;
+        }
+
         t.firingSpecial = false;
 
-        L1_TRAJ_DBG("Trajectory: orb id {} type {} | {} line | force {} touch {} click {} | yVel {:.2f} -> {:.2f} dash {} | box {:.1f}x{:.1f} radius {:.1f} gameCircle {}",
-            ring->m_objectID, type, t.holdLine ? "hold" : "release", byForce, byTouch, byClick, before.yVel, fake->m_yVelocity, fake->m_isDashing,
+        L1_TRAJ_DBG("Trajectory: orb id {} type {} | {} line | gamemode click undone {} | force {} touch {} click {} | yVel {:.2f} -> {:.2f} dash {} | box {:.1f}x{:.1f} radius {:.1f} gameCircle {}",
+            ring->m_objectID, type, t.holdLine ? "hold" : "release", undone, byForce, byTouch, byClick, before.yVel, fake->m_yVelocity, fake->m_isDashing,
             ring->getObjectRect().size.width, ring->getObjectRect().size.height, ring->m_objectRadius, layer->playerCircleCollision(fake, ring));
 
         fake->m_isObjectRectDirty = true;

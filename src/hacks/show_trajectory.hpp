@@ -202,6 +202,18 @@ public:
     bool holdLine = false;
     bool firingSpecial = false; // the simulation itself is activating a pad / orb
     bool seeding = false;
+    // The player as it was before the line's click. An orb takes the click away
+    // from the gamemode, so whatever the gamemode did with it is undone.
+    struct BeforeClick {
+        cocos2d::CCRect rect;
+        cocos2d::CCPoint position;
+        cocos2d::CCPoint absolute; // the player's own m_position
+        double yVelocity = 0.0;
+        bool upsideDown = false;
+        bool onGround = false;
+    };
+    BeforeClick beforeClick;
+
     bool orbFired = false; // this line already clicked its one orb
 
     // Objects the fake player overlapped on the previous / current physics
