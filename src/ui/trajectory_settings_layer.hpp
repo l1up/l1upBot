@@ -5,7 +5,7 @@ class TrajectorySettingsLayer : public geode::Popup, public compat::InputOwner {
 
 public:
 
-	STATIC_CREATE(TrajectorySettingsLayer, 250, 180)
+	STATIC_CREATE(TrajectorySettingsLayer, 260, 270)
 	
 	void open(CCObject*) {
 		create()->show();
@@ -13,52 +13,58 @@ public:
 
 private:
 
+	// One checkbox per simulated thing. The tag of a toggler is its index here.
+	struct Flag {
+		const char* label;
+		const char* key;
+		bool ShowTrajectory::* member;
+	};
+
+	static constexpr Flag flags[5] = {
+		{ "Player 1", "trajectory_player1", &ShowTrajectory::player1Enabled },
+		{ "Player 2", "trajectory_player2", &ShowTrajectory::player2Enabled },
+		{ "Pads", "trajectory_pads", &ShowTrajectory::simPads },
+		{ "Orbs", "trajectory_orbs", &ShowTrajectory::simOrbs },
+		{ "Portals", "trajectory_portals", &ShowTrajectory::simPortals }
+	};
+
 	ColorChannelSprite* color1 = nullptr;
 	ColorChannelSprite* color2 = nullptr;
 
 	TextInput* input = nullptr;
+
+	CCMenuItemToggler* flagToggles[5] = {};
 	
-    bool setup() {
-        setTitle("Show Trajectory");
-
-    	Utils::setBackgroundColor(m_bgSprite);
-
-        CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
-        CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-
-        CCLabelBMFont* lbl = CCLabelBMFont::create("Both Sides", "bigFont.fnt");
-		lbl->setPosition({m_size.width - 68, 77});
+	void addLabel(const char* text, float x, float y) {
+		CCLabelBMFont* lbl = CCLabelBMFont::create(text, "bigFont.fnt");
+		lbl->setPosition({x, y});
 		lbl->setScale(0.35f);
 		m_mainLayer->addChild(lbl);
+	}
 
-        CCMenuItemToggler* toggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, menu_selector(TrajectorySettingsLayer::onToggle));
-		toggle->setPosition({m_size.width - 68, 56});
+	CCMenuItemToggler* addToggle(float x, float y, SEL_MenuHandler callback, bool value) {
+		CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+		CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+
+		CCMenuItemToggler* toggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, callback);
+		toggle->setPosition({x, y});
 		toggle->setScale(0.5f);
-		toggle->toggle(Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
-        m_buttonMenu->addChild(toggle);
+		toggle->toggle(value);
+		m_buttonMenu->addChild(toggle);
+		return toggle;
+	}
 
-        lbl = CCLabelBMFont::create("Primary Color", "bigFont.fnt");
-		lbl->setPosition({68, 126});
-		lbl->setScale(0.35f);
-		m_mainLayer->addChild(lbl);
+	bool setup() {
+		setTitle("Show Trajectory");
 
-        lbl = CCLabelBMFont::create("Secondary Color", "bigFont.fnt");
-		lbl->setPosition({m_size.width - 68, 126});
-		lbl->setScale(0.35f);
-		m_mainLayer->addChild(lbl);
+		Utils::setBackgroundColor(m_bgSprite);
 
-		lbl = CCLabelBMFont::create("Trajectory Length", "bigFont.fnt");
-		lbl->setPosition({68, 77});
-		lbl->setScale(0.35f);	
-		m_mainLayer->addChild(lbl);
+		float left = 68.f;
+		float right = m_size.width - 68.f;
 
-		input = TextInput::create(50.f, "0");
-		input->setPosition({68, 56});
-		input->setScale(0.65f);
-		compat::setInputFilter(input, "0123456789");
-		compat::onInputChanged(this, input, [this](std::string const&) { onTextChanged(); });
-		input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
-		m_mainLayer->addChild(input);
+		// Colors
+		addLabel("Primary Color", left, 220);
+		addLabel("Secondary Color", right, 220);
 
 		color1 = ColorChannelSprite::create();
 		color1->setColor(ShowTrajectory::ccc3BFromccc4F(ShowTrajectory::get().color1));
@@ -69,7 +75,7 @@ private:
 			this,
 			menu_selector(TrajectorySettingsLayer::openColorPicker)
 		);
-		colorButton->setPosition({68, 109});
+		colorButton->setPosition({left, 203});
 		colorButton->setTag(1);
 		m_buttonMenu->addChild(colorButton);
 
@@ -82,8 +88,40 @@ private:
 			this,
 			menu_selector(TrajectorySettingsLayer::openColorPicker)
 		);
-		colorButton->setPosition({m_size.width - 68, 109});
+		colorButton->setPosition({right, 203});
 		m_buttonMenu->addChild(colorButton);
+
+		// Length / both sides
+		addLabel("Trajectory Length", left, 171);
+
+		input = TextInput::create(50.f, "0");
+		input->setPosition({left, 150});
+		input->setScale(0.65f);
+		compat::setInputFilter(input, "0123456789");
+		compat::onInputChanged(this, input, [this](std::string const&) { onTextChanged(); });
+		input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
+		m_mainLayer->addChild(input);
+
+		addLabel("Both Sides", right, 171);
+		addToggle(right, 150, menu_selector(TrajectorySettingsLayer::onToggle), Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
+
+		// Which players get a line
+		addLabel("Player 1", left, 122);
+		addLabel("Player 2", right, 122);
+
+		// What the simulation reacts to
+		float cols[3] = { 52.f, m_size.width / 2.f, m_size.width - 52.f };
+		for (int i = 2; i < 5; i++)
+			addLabel(flags[i].label, cols[i - 2], 73);
+
+		auto& t = ShowTrajectory::get();
+		for (int i = 0; i < 5; i++) {
+			float x = i < 2 ? (i == 0 ? left : right) : cols[i - 2];
+			float y = i < 2 ? 102 : 54;
+
+			flagToggles[i] = addToggle(x, y, menu_selector(TrajectorySettingsLayer::onFlag), t.*(flags[i].member));
+			flagToggles[i]->setTag(i);
+		}
 
 		ButtonSprite* btnSpr = ButtonSprite::create("Ok");
 		btnSpr->setScale(0.73f);
@@ -94,11 +132,11 @@ private:
 		btnSpr = ButtonSprite::create("Restore");
 		btnSpr->setScale(0.3f);
 		btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(TrajectorySettingsLayer::onRestore));
-		btn->setPosition({223, 14});
+		btn->setPosition({m_size.width - 27, 14});
 		m_buttonMenu->addChild(btn);
 
 		return true;
-    }
+	}
 
 	void onToggle(CCObject* obj) {
 		CCMenuItemToggler* toggle = static_cast<CCMenuItemToggler*>(obj);
@@ -107,10 +145,27 @@ private:
 		Global::get().trajectoryBothSides = !toggle->isToggled();
 	}
 
+	void onFlag(CCObject* obj) {
+		CCMenuItemToggler* toggle = static_cast<CCMenuItemToggler*>(obj);
+		int index = toggle->getTag();
+		if (index < 0 || index >= 5) return;
+
+		bool value = !toggle->isToggled();
+		ShowTrajectory::get().*(flags[index].member) = value;
+		Mod::get()->setSavedValue(flags[index].key, value);
+	}
+
 	void onRestore(CCObject*) {
 		color1->setColor(ccc3(74, 226, 85));
 		color2->setColor(ccc3(130, 8, 8));
 		input->setString("240");
+
+		// Every player and object type back on.
+		for (int i = 0; i < 5; i++) {
+			flagToggles[i]->toggle(true);
+			ShowTrajectory::get().*(flags[i].member) = true;
+			Mod::get()->setSavedValue(flags[i].key, true);
+		}
 
 		updateColor({});
 		onTextChanged();

@@ -8,6 +8,29 @@ const std::unordered_set<int> portalIDs = { 101, 99, 11, 10, 200, 201, 202, 203,
 const std::unordered_set<int> collectibleIDs = { 1329,1275,1587,1589,1598,1614,3601,4401,4402,4403,4404,4405,4406,4407,4408,4409,4410,4411,4412,4413,4414,4415,4416,4417,4418,4419,4420,4421,4422,4423,4424,4425,4426,4427,4428,4429,4430,4431,4432,4433,4434,4435,4436,4437,4438,4439,4440,4441,4442,4443,4444,4445,4446,4447,4448,4449,4450,4451,4452,4453,4454,4455,4456,4457,4458,4459,4460,4461,4462,4463,4464,4465,4466,4467,4468,4469,4470,4471,4472,4473,4474,4475,4476,4477,4478,4479,4480,4481,4482,4483,4484,4485,4486,4487,4488,4538,4489,4490,4491,4492,4493,4494,4495,4496,4497,4537,4498,4499,4500,4501,4502,4503,4504,4505,4506,4507,4508,4509,4510,4511,4512,4513,4514,4515,4516,4517,4518,4519,4520,4521,4522,4523,4524,4525,4526,4527,4528,4529,4530,4531,4532,4533,4534,4535,4536,4539 };
 const std::unordered_set<int> objectTypes = { 0, 2, 47, 25 };
 
+// GameObjectType values the simulation reacts to. Kept as plain ints so the
+// header does not depend on the enum being visible everywhere.
+namespace trajtype {
+
+    // Pads: yellow, pink, gravity, red, spider.
+    inline bool isPad(int type) {
+        return type == 8 || type == 9 || type == 10 || type == 34 || type == 44;
+    }
+
+    // Orbs: yellow, pink, gravity, green, drop, red, custom, dash, gravity dash, spider.
+    inline bool isOrb(int type) {
+        return type == 11 || type == 12 || type == 13 || type == 29 || type == 32
+            || type == 35 || type == 36 || type == 37 || type == 38 || type == 43;
+    }
+
+    // Game-mode portals: ship, cube, ball, ufo, wave, robot, spider, swing.
+    inline bool isModePortal(int type) {
+        return type == 5 || type == 6 || type == 16 || type == 19
+            || type == 26 || type == 27 || type == 33 || type == 41;
+    }
+
+}
+
 class TrajectoryNode : public cocos2d::CCDrawNode {
 public:
     static TrajectoryNode* create() {
@@ -47,7 +70,11 @@ public:
 
     static CCDrawNode* createNode();
 
-    static void createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, bool hold, bool inverted = false);
+    // `data` is the real player's state, saved once per frame and reused by
+    // every line of that player.
+    static void createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, const PlayerData& data, bool hold, bool inverted = false);
+
+    static void loadSettings();
 
     static void drawPlayerHitbox(PlayerObject* player, CCDrawNode* drawNode);
 
@@ -56,6 +83,16 @@ public:
     static void handlePortal(PlayerObject* player, int id);
 
     static bool touchesHazard(PlayerObject* player, const std::vector<GameObject*>& hazards);
+
+    // Simulated interactions with pads, orbs and game-mode portals. Called
+    // from the collision hook for the fake player only.
+    static void touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake);
+
+    static void applyModePortal(PlayerObject* player, int type);
+
+    // Gives each fake player its own "touching rings" list (the practice-fix
+    // data copy would otherwise point it at the real player's list).
+    static void ownTouchingRings(PlayerObject* fake, PlayerObject* real);
 
     static float tickDelta(PlayLayer* pl);
 
@@ -85,5 +122,47 @@ public:
 
     std::vector<cocos2d::CCPoint> player1Trajectory;
     std::vector<cocos2d::CCPoint> player2Trajectory;
+
+    // Settings (Show Trajectory popup). All default to on.
+    bool player1Enabled = true;
+    bool player2Enabled = true;
+    bool simPads = true;
+    bool simOrbs = true;
+    bool simPortals = true;
+
+    // State of the line being simulated right now.
+    bool holdLine = false;
+    bool firingRing = false;
+    bool seeding = false;
+
+    // Objects the fake player overlapped on the previous / current physics
+    // sub-step, so a pad or portal fires once per touch, not every tick.
+    std::unordered_set<GameObject*> contactPrev;
+    std::unordered_set<GameObject*> contactNow;
+
+    // Reused buffers for the collision hook (it runs thousands of times per frame).
+    std::vector<GameObject*> scratchDisabled;
+    std::vector<GameObject*> scratchHazards;
+    std::vector<GameObject*> scratchSpecials;
+
+    // Own "touching rings" lists for the two fake players.
+    cocos2d::CCArray* ringsFake1 = nullptr;
+    cocos2d::CCArray* ringsFake2 = nullptr;
+
+    // Saved activation flags of objects the fake player touched, restored
+    // after each line so the real level never sees them change.
+    struct ActivationFlags {
+        EffectGameObject* object;
+        bool activated;
+        bool byPlayer1;
+        bool byPlayer2;
+    };
+    std::vector<ActivationFlags> savedFlags;
+
+    // Optional frame-time log (saved value "trajectory_debug_log").
+    bool debugLog = false;
+    double debugAccumMs = 0.0;
+    int debugFrames = 0;
+    int debugSegments = 0;
 
 };

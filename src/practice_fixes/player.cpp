@@ -253,7 +253,7 @@ PlayerData PlayerPracticeFixes::saveData(PlayerObject* player) {
     return data;
 }
 
-void PlayerPracticeFixes::applyData(PlayerObject* player, PlayerData data, bool isPlayer2, bool isFakePlayer) {
+void PlayerPracticeFixes::applyData(PlayerObject* player, const PlayerData& data, bool isPlayer2, bool isFakePlayer) {
     if (isPlayer2 && !PlayLayer::get()->m_gameState.m_isDualMode)
         return;
 

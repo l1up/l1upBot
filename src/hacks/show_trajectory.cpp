@@ -1,5 +1,6 @@
 #include "show_trajectory.hpp"
 #include <cfloat>
+#include <chrono>
 
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -7,6 +8,8 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/GameObject.hpp>
 #include <Geode/modify/EffectGameObject.hpp>
+#include <Geode/modify/RingObject.hpp>
+#include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/HardStreak.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 
@@ -18,6 +21,7 @@ $execute {
     t.color2 = ccc4FFromccc3B(Mod::get()->getSavedValue<cocos2d::ccColor3B>("trajectory_color2"));
     t.length = geode::utils::numFromString<int>(Mod::get()->getSavedValue<std::string>("trajectory_length")).unwrapOr(0);
     t.updateMergedColor();
+    ShowTrajectory::loadSettings();
 
 };
 
@@ -28,10 +32,114 @@ void ShowTrajectory::trajectoryOff() {
     }
 }
 
+void ShowTrajectory::loadSettings() {
+    auto* mod = Mod::get();
+
+    t.player1Enabled = mod->getSavedValue<bool>("trajectory_player1", true);
+    t.player2Enabled = mod->getSavedValue<bool>("trajectory_player2", true);
+    t.simPads = mod->getSavedValue<bool>("trajectory_pads", true);
+    t.simOrbs = mod->getSavedValue<bool>("trajectory_orbs", true);
+    t.simPortals = mod->getSavedValue<bool>("trajectory_portals", true);
+    t.debugLog = mod->getSavedValue<bool>("trajectory_debug_log", false);
+}
+
+namespace {
+
+    // Draws a line as few capsules as possible: consecutive steps of the same
+    // color that go the same way are merged into one segment. A flat run on the
+    // ground or a wave diagonal turns hundreds of segments into one, which is
+    // most of what the draw node costs every frame.
+    struct SegmentBatcher {
+        cocos2d::CCDrawNode* node = nullptr;
+        cocos2d::CCPoint start = ccp(0, 0);
+        cocos2d::CCPoint end = ccp(0, 0);
+        cocos2d::CCPoint dir = ccp(0, 0);
+        cocos2d::ccColor4F color = { 0.f, 0.f, 0.f, 0.f };
+        bool open = false;
+        int drawn = 0;
+
+        static bool sameColor(const cocos2d::ccColor4F& a, const cocos2d::ccColor4F& b) {
+            return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+        }
+
+        void add(cocos2d::CCPoint from, cocos2d::CCPoint to, const cocos2d::ccColor4F& c) {
+            float dx = to.x - from.x;
+            float dy = to.y - from.y;
+            float len2 = dx * dx + dy * dy;
+            if (len2 < 1e-10f) return; // the player did not move
+
+            if (open && sameColor(c, color) && from.x == end.x && from.y == end.y) {
+                float cross = dir.x * dy - dir.y * dx;
+                float dot = dir.x * dx + dir.y * dy;
+                float dirLen2 = dir.x * dir.x + dir.y * dir.y;
+
+                // Within ~0.01 degrees of the run's direction.
+                if (dot > 0.f && cross * cross <= 4e-8f * dirLen2 * len2) {
+                    end = to;
+                    dir = ccp(end.x - start.x, end.y - start.y);
+                    return;
+                }
+            }
+
+            flush();
+            start = from;
+            end = to;
+            dir = ccp(dx, dy);
+            color = c;
+            open = true;
+        }
+
+        void flush() {
+            if (!open) return;
+            node->drawSegment(start, end, 0.6f, color);
+            drawn++;
+            open = false;
+        }
+    };
+
+    void restoreActivationFlags() {
+        for (auto it = t.savedFlags.rbegin(); it != t.savedFlags.rend(); ++it) {
+            it->object->m_activated = it->activated;
+            it->object->m_activatedByPlayer1 = it->byPlayer1;
+            it->object->m_activatedByPlayer2 = it->byPlayer2;
+        }
+        t.savedFlags.clear();
+    }
+
+    void resetSimState() {
+        if (t.trajectoryNode())
+            t.trajectoryNode()->clear();
+
+        t.fakePlayer1 = nullptr;
+        t.fakePlayer2 = nullptr;
+        t.cancelTrajectory = false;
+        t.creatingTrajectory = false;
+        t.firingRing = false;
+        t.seeding = false;
+        t.contactPrev.clear();
+        t.contactNow.clear();
+        t.savedFlags.clear();
+
+        // Let go of the rings the fake players were holding.
+        if (t.ringsFake1) t.ringsFake1->removeAllObjects();
+        if (t.ringsFake2) t.ringsFake2->removeAllObjects();
+    }
+
+}
+
 void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
     if (!t.fakePlayer1 || !t.fakePlayer2) return;
 
+    // Nothing useful to predict once the player is dead or the level is over.
+    if (!pl->m_player1 || pl->m_player1->m_isDead || pl->m_levelEndAnimationStarted) {
+        trajectoryOff();
+        return;
+    }
+
     auto& g = Global::get();
+
+    std::chrono::steady_clock::time_point started;
+    if (t.debugLog) started = std::chrono::steady_clock::now();
 
     g.safeMode = true;
 
@@ -40,29 +148,45 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
 
     t.trajectoryNode()->setVisible(true);
     t.trajectoryNode()->clear();
+    t.debugSegments = 0;
 
-    if (t.fakePlayer1 && pl->m_player1) {
-        createTrajectory(pl, t.fakePlayer1, pl->m_player1, true);
-        createTrajectory(pl, t.fakePlayer2, pl->m_player1, false);
+    // The state of each real player is saved once and shared by all its lines.
+    if (t.player1Enabled && pl->m_player1) {
+        PlayerData data = PlayerPracticeFixes::saveData(pl->m_player1);
+
+        createTrajectory(pl, t.fakePlayer1, pl->m_player1, data, true);
+        createTrajectory(pl, t.fakePlayer2, pl->m_player1, data, false);
 
         if (g.trajectoryBothSides) {
-            createTrajectory(pl, t.fakePlayer1, pl->m_player1, true, true);
-            createTrajectory(pl, t.fakePlayer2, pl->m_player1, false, true);
+            createTrajectory(pl, t.fakePlayer1, pl->m_player1, data, true, true);
+            createTrajectory(pl, t.fakePlayer2, pl->m_player1, data, false, true);
         }
     }
 
-    if (pl->m_gameState.m_isDualMode && pl->m_player2) {
-        createTrajectory(pl, t.fakePlayer2, pl->m_player2, true);
-        createTrajectory(pl, t.fakePlayer1, pl->m_player2, false);
+    if (t.player2Enabled && pl->m_gameState.m_isDualMode && pl->m_player2) {
+        PlayerData data = PlayerPracticeFixes::saveData(pl->m_player2);
+
+        createTrajectory(pl, t.fakePlayer2, pl->m_player2, data, true);
+        createTrajectory(pl, t.fakePlayer1, pl->m_player2, data, false);
 
         if (g.trajectoryBothSides) {
-            createTrajectory(pl, t.fakePlayer2, pl->m_player2, true, true);
-            createTrajectory(pl, t.fakePlayer1, pl->m_player2, false, true);
+            createTrajectory(pl, t.fakePlayer2, pl->m_player2, data, true, true);
+            createTrajectory(pl, t.fakePlayer1, pl->m_player2, data, false, true);
         }
     }
 
     t.creatingTrajectory = false;
     g.creatingTrajectory = false;
+
+    if (t.debugLog) {
+        t.debugAccumMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        if (++t.debugFrames >= 240) {
+            log::info("Trajectory: {:.3f} ms per frame over {} frames, {} segments drawn in the last frame (length {}).",
+                t.debugAccumMs / t.debugFrames, t.debugFrames, t.debugSegments, t.length);
+            t.debugAccumMs = 0.0;
+            t.debugFrames = 0;
+        }
+    }
 }
 float ShowTrajectory::tickDelta(PlayLayer* pl) {
     // One physics tick in GD's player units (0.25 at 240 TPS), shortened by
@@ -71,7 +195,21 @@ float ShowTrajectory::tickDelta(PlayLayer* pl) {
     return 60.f / Global::getTPS() * warp;
 }
 
-void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, bool hold, bool inverted) {
+void ShowTrajectory::ownTouchingRings(PlayerObject* fake, PlayerObject* real) {
+    cocos2d::CCArray*& own = fake == t.fakePlayer1 ? t.ringsFake1 : t.ringsFake2;
+
+    if (!own) {
+        own = cocos2d::CCArray::create();
+        own->retain();
+    }
+
+    own->removeAllObjects();
+    if (real->m_touchingRings) own->addObjectsFromArray(real->m_touchingRings);
+
+    fake->m_touchingRings = own;
+}
+
+void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, const PlayerData& playerData, bool hold, bool inverted) {
 
     bool player2 = pl->m_player2 == realPlayer;
     int length = std::clamp(t.length, 0, 5000);
@@ -79,8 +217,8 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     auto& points = player2 ? t.player2Trajectory : t.player1Trajectory;
     if (static_cast<int>(points.size()) < length) points.resize(length);
 
-    PlayerData playerData = PlayerPracticeFixes::saveData(realPlayer);
     PlayerPracticeFixes::applyData(fakePlayer, playerData, false, true);
+    ownTouchingRings(fakePlayer, realPlayer);
 
     // Same size as the real player (mini, gamemode size), otherwise the line
     // collides and the hitbox is drawn as a full-size cube.
@@ -94,6 +232,14 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     fakePlayer->m_isObjectRectDirty = true;
 
     t.cancelTrajectory = false;
+    t.holdLine = hold;
+    t.firingRing = false;
+
+    // Pads and portals the real player is already inside have been handled by
+    // the real game; the first sub-step only records them as "already touched".
+    t.seeding = true;
+    t.contactPrev.clear();
+    t.contactNow.clear();
 
     // The real player may be moved in more than one sub-step per tick; copy
     // that so the line follows the same path.
@@ -111,12 +257,19 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
             ? fakePlayer->pushButton(static_cast<PlayerButton>(2))
             : fakePlayer->pushButton(static_cast<PlayerButton>(3));
 
+    SegmentBatcher batch;
+    batch.node = t.trajectoryNode();
+
     for (int i = 0; i < length; i++) {
         CCPoint prevPos = fakePlayer->getPosition();
 
         if (hold) points[i] = prevPos;
 
         for (int s = 0; s < subSteps && !t.cancelTrajectory; s++) {
+            // What the player touched on the last sub-step is "already touched".
+            t.contactPrev.swap(t.contactNow);
+            t.contactNow.clear();
+
             fakePlayer->m_collisionLogTop->removeAllObjects();
             fakePlayer->m_collisionLogBottom->removeAllObjects();
             fakePlayer->m_collisionLogLeft->removeAllObjects();
@@ -124,6 +277,7 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
 
             fakePlayer->update(stepDelta);
             pl->checkCollisions(fakePlayer, stepDelta, false);
+            t.seeding = false;
             if (t.cancelTrajectory) break;
             fakePlayer->updateRotation(stepDelta);
         }
@@ -131,7 +285,8 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
         fakePlayer->updatePlayerScale();
 
         if (t.cancelTrajectory) {
-            t.trajectoryNode()->drawSegment(prevPos, fakePlayer->getPosition(), 0.6f, hold ? t.color1 : t.color2);
+            batch.add(prevPos, fakePlayer->getPosition(), hold ? t.color1 : t.color2);
+            batch.flush();
             drawPlayerHitbox(fakePlayer, t.trajectoryNode());
             break;
         }
@@ -144,9 +299,15 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
         if (i >= length - 40)
             color.a = (length - i) / 40.f;
 
-        t.trajectoryNode()->drawSegment(prevPos, fakePlayer->getPosition(), 0.6f, color);
+        batch.add(prevPos, fakePlayer->getPosition(), color);
     }
 
+    batch.flush();
+    t.debugSegments += batch.drawn;
+
+    t.seeding = false;
+    t.firingRing = false;
+    restoreActivationFlags();
 }
 
 namespace {
@@ -213,6 +374,100 @@ bool ShowTrajectory::touchesHazard(PlayerObject* player, const std::vector<GameO
     }
 
     return false;
+}
+
+void ShowTrajectory::applyModePortal(PlayerObject* p, int type) {
+    bool inMode = p->m_isShip || p->m_isBall || p->m_isBird || p->m_isDart
+        || p->m_isRobot || p->m_isSpider || p->m_isSwing;
+
+    // A portal for the mode the player is already in does nothing.
+    switch (type) {
+    case 5:  if (p->m_isShip) return; break;
+    case 6:  if (!inMode) return; break;
+    case 16: if (p->m_isBall) return; break;
+    case 19: if (p->m_isBird) return; break;
+    case 26: if (p->m_isDart) return; break;
+    case 27: if (p->m_isRobot) return; break;
+    case 33: if (p->m_isSpider) return; break;
+    case 41: if (p->m_isSwing) return; break;
+    default: return;
+    }
+
+    // Leave the current mode first so two modes are never on at once. The
+    // second argument (no effects) keeps particles and sounds out of it.
+    if (p->m_isShip) p->toggleFlyMode(false, true);
+    if (p->m_isBall) p->toggleRollMode(false, true);
+    if (p->m_isBird) p->toggleBirdMode(false, true);
+    if (p->m_isDart) p->toggleDartMode(false, true);
+    if (p->m_isRobot) p->toggleRobotMode(false, true);
+    if (p->m_isSpider) p->toggleSpiderMode(false, true);
+    if (p->m_isSwing) p->toggleSwingMode(false, true);
+
+    switch (type) {
+    case 5:  p->toggleFlyMode(true, true); break;
+    case 16: p->toggleRollMode(true, true); break;
+    case 19: p->toggleBirdMode(true, true); break;
+    case 26: p->toggleDartMode(true, true); break;
+    case 27: p->toggleRobotMode(true, true); break;
+    case 33: p->toggleSpiderMode(true, true); break;
+    case 41: p->toggleSwingMode(true, true); break;
+    default: break; // cube: everything is already off
+    }
+
+    p->m_isObjectRectDirty = true;
+}
+
+void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
+    fake->m_isObjectRectDirty = true;
+    cocos2d::CCRect playerRect = fake->GameObject::getObjectRect();
+
+    for (GameObject* obj : t.scratchSpecials) {
+        int type = static_cast<int>(obj->m_objectType);
+        bool orb = trajtype::isOrb(type);
+
+        // Orbs use the game's own circle test, pads and portals the box.
+        bool touching = orb
+            ? layer->playerCircleCollision(fake, obj)
+            : playerRect.intersectsRect(obj->getObjectRect());
+        if (!touching) continue;
+
+        // Fire once per touch: not while the player stays inside, and not for
+        // an object the real game already handled before the first sub-step.
+        bool wasTouching = t.contactPrev.count(obj) != 0;
+        bool firstThisStep = t.contactNow.insert(obj).second;
+        if (wasTouching || !firstThisStep) continue;
+        if (t.seeding && !orb) continue;
+
+        if (orb) {
+            auto* ring = typeinfo_cast<RingObject*>(obj);
+            if (!ring) continue;
+
+            // Already used during this press (the real game recorded it).
+            if (compat::usedRings(fake).count(ring->m_uniqueID)) continue;
+
+            t.savedFlags.push_back({ ring, ring->m_activated, ring->m_activatedByPlayer1, ring->m_activatedByPlayer2 });
+
+            // A click at the orb. skipCheck: the "one ring per press" rule is
+            // not wanted here, the hold line clicks every orb it passes.
+            t.firingRing = true;
+            fake->ringJump(ring, true);
+            t.firingRing = false;
+        }
+        else if (trajtype::isPad(type)) {
+            auto* pad = typeinfo_cast<EffectGameObject*>(obj);
+            if (!pad) continue;
+
+            t.savedFlags.push_back({ pad, pad->m_activated, pad->m_activatedByPlayer1, pad->m_activatedByPlayer2 });
+            layer->bumpPlayer(fake, pad);
+        }
+        else {
+            applyModePortal(fake, type);
+        }
+
+        // The player may have changed size or position.
+        fake->m_isObjectRectDirty = true;
+        playerRect = fake->GameObject::getObjectRect();
+    }
 }
 
 void ShowTrajectory::drawPlayerHitbox(PlayerObject* player, CCDrawNode* drawNode) {
@@ -369,10 +624,7 @@ class $modify(PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
 
-        t.fakePlayer1 = nullptr;
-        t.fakePlayer2 = nullptr;
-        t.cancelTrajectory = false;
-        t.creatingTrajectory = false;
+        resetSimState();
 
         t.fakePlayer1 = PlayerObject::create(1, 1, this, this, true);
         t.fakePlayer1->retain();
@@ -407,13 +659,7 @@ class $modify(PlayLayer) {
     }
 
     void onQuit() {
-        if (t.trajectoryNode())
-            t.trajectoryNode()->clear();
-
-        t.fakePlayer1 = nullptr;
-        t.fakePlayer2 = nullptr;
-        t.cancelTrajectory = false;
-        t.creatingTrajectory = false;
+        resetSimState();
 
         PlayLayer::onQuit();
     }
@@ -427,13 +673,7 @@ class $modify(PlayLayer) {
 
 class $modify(PauseLayer) {
     void goEdit() {
-        if (t.trajectoryNode())
-            t.trajectoryNode()->clear();
-
-        t.fakePlayer1 = nullptr;
-        t.fakePlayer2 = nullptr;
-        t.cancelTrajectory = false;
-        t.creatingTrajectory = false;
+        resetSimState();
 
         PauseLayer::goEdit();
     }
@@ -443,8 +683,18 @@ class $modify(GJBaseGameLayer) {
 
     void collisionCheckObjects(PlayerObject * p0, compat::Vector<GameObject*>*objects, int p2, float p3) {
         if (t.creatingTrajectory) {
-            std::vector<GameObject*> disabledObjects;
-            std::vector<GameObject*> hazards;
+            auto& disabledObjects = t.scratchDisabled;
+            auto& hazards = t.scratchHazards;
+            auto& specials = t.scratchSpecials;
+            disabledObjects.clear();
+            hazards.clear();
+            specials.clear();
+
+            // Pads and portals fire on both lines, orbs only on the hold line
+            // (a click at the orb); the release line flies past them.
+            bool wantPads = t.simPads;
+            bool wantOrbs = t.simOrbs && t.holdLine;
+            bool wantPortals = t.simPortals;
 
             for (const auto& obj : *objects) {
                 if (!obj) continue;
@@ -457,6 +707,12 @@ class $modify(GJBaseGameLayer) {
                 // destroyPlayer for the fake player (noclip / death mods
                 // would count that as a death).
                 if (hazard) hazards.push_back(obj);
+
+                // Pads, orbs and mode portals stay disabled for GD too and are
+                // handled by hand after the real check, so none of the game's
+                // own activation code (animations, flags) runs on them.
+                else if ((wantPads && trajtype::isPad(type)) || (wantOrbs && trajtype::isOrb(type)) || (wantPortals && trajtype::isModePortal(type)))
+                    specials.push_back(obj);
 
                 if (hazard || (!objectTypes.contains(type) && !portalIDs.contains(obj->m_objectID)) || collectibleIDs.contains(obj->m_objectID)) {
                     disabledObjects.push_back(obj);
@@ -478,6 +734,9 @@ class $modify(GJBaseGameLayer) {
                 t.deathRotation = p0->getRotation();
                 t.cancelTrajectory = true;
             }
+
+            if (!t.cancelTrajectory && !specials.empty())
+                ShowTrajectory::touchSpecials(this, p0);
 
             return;
         }
@@ -551,9 +810,21 @@ class $modify(PlayerObject) {
             PlayerObject::incrementJumps();
     }
 
+    // Only the simulation itself (touchSpecials) may fire an orb.
     void ringJump(RingObject * p0, bool p1) {
-        if (!t.creatingTrajectory)
+        if (!t.creatingTrajectory || t.firingRing)
             PlayerObject::ringJump(p0, p1);
+    }
+
+    // Pads are bumped by the game's own function during the simulation; this
+    // keeps its sounds, particles and animations out of it.
+    void bumpPlayer(float p0, int p1, bool p2, GameObject * p3) {
+        PlayerObject::bumpPlayer(p0, p1, t.creatingTrajectory ? true : p2, p3);
+    }
+
+    void spawnCircle() {
+        if (!t.creatingTrajectory)
+            PlayerObject::spawnCircle();
     }
 
 };
@@ -579,5 +850,27 @@ class $modify(EffectGameObject) {
     void triggerObject(GJBaseGameLayer * p0, int p1, const compat::Vector<int>*p2) {
         if (!t.creatingTrajectory)
             EffectGameObject::triggerObject(p0, p1, p2);
+    }
+};
+
+// Pad / orb glow: the simulated player must not light up real objects.
+class $modify(EnhancedGameObject) {
+
+    void powerOnObject(int p0) {
+        if (!t.creatingTrajectory)
+            EnhancedGameObject::powerOnObject(p0);
+    }
+};
+
+class $modify(RingObject) {
+
+    void powerOnObject(int p0) {
+        if (!t.creatingTrajectory)
+            RingObject::powerOnObject(p0);
+    }
+
+    void spawnCircle() {
+        if (!t.creatingTrajectory)
+            RingObject::spawnCircle();
     }
 };

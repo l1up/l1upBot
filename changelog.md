@@ -1,3 +1,8 @@
+# 2.3.0
+* Show Trajectory: now follows pads, orbs (hold line only) and game-mode portals
+* Show Trajectory: Player 1 / Player 2 can be turned on or off separately, and so can pads, orbs and portals
+* Show Trajectory: much cheaper to draw, and it no longer draws once you have died
+
 # 2.2.0
 * Reduced saved macro sizes
 * Builds for GD 2.2081 as well as 2.2091
