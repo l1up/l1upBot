@@ -14,6 +14,7 @@
 #include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/HardStreak.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
+#include <Geode/binding/CCCircleWave.hpp>
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCSpriteBatchNode.hpp>
@@ -136,8 +137,41 @@ namespace {
         return false;
     }
 
+    // A circle at the very spot where one was started a moment ago. Two are
+    // normal (getting inside an orb, then clicking it), a stream of them is not.
+    bool isRepeatedRipple(cocos2d::CCNode* node) {
+        auto* wave = typeinfo_cast<CCCircleWave*>(node);
+        auto* pl = PlayLayer::get();
+        if (!wave || !pl || !Global::get().showTrajectory) return false;
+        if (t.repeatedRing) return true;
+
+        double now = pl->m_gameState.m_levelTime;
+        if (t.ripples.size() > 256) t.ripples.clear();
+
+        auto pos = wave->getPosition();
+        auto& last = t.ripples[{ static_cast<int>(std::round(pos.x)), static_cast<int>(std::round(pos.y)) }];
+        double gap = now - last.time;
+        bool chained = last.count > 0 && gap >= 0.0 && gap < 0.15;
+
+        last.time = now;
+        last.count = chained ? last.count + 1 : 1;
+
+        bool pressing = pl->m_player1 && pl->m_player1->m_jumpBuffered;
+        if (pl->m_gameState.m_isDualMode && pl->m_player2) pressing = pressing || pl->m_player2->m_jumpBuffered;
+        return last.count > (pressing ? 2 : 1);
+    }
+
     // true: `child` must not be added to `parent`.
     bool swallowChild(cocos2d::CCNode* parent, cocos2d::CCNode* child) {
+        // The real game: only a ripple that is a repeat is held back.
+        if (!t.creatingTrajectory) {
+            if (!t.watchRipples || !child || !isRepeatedRipple(child)) return false;
+
+            t.swallowed.push_back(child);
+            L1_TRAJ_DBG("Trajectory: dropped a repeated orb ripple (same contact {})", t.repeatedRing);
+            return true;
+        }
+
         if (!t.creatingTrajectory || !child) return false;
         if (insideFake(parent) || !insideLevel(parent)) return false;
 
@@ -157,6 +191,22 @@ namespace {
             t.mutedCount++;
             particles->stopSystem();
         }
+    }
+
+    // Records that a real player is at this orb. true: it already was a moment
+    // ago, so this is the same visit. A restart turns the time back, which
+    // starts a new one.
+    bool sameVisit(RingObject* ring) {
+        auto* pl = PlayLayer::get();
+        if (!pl || !Global::get().showTrajectory) return false;
+
+        double now = pl->m_gameState.m_levelTime;
+        auto [it, first] = t.ringContact.try_emplace(ring->m_uniqueID, now);
+        if (first) return false;
+
+        double gap = now - it->second;
+        it->second = now;
+        return gap >= 0.0 && gap < 0.15;
     }
 
     // Swallowed nodes may have started timers on themselves; without this the
@@ -215,6 +265,12 @@ namespace {
         t.boundsActive = false;
         t.lineReal = nullptr;
         t.scratchSpecials.clear();
+        t.touchedPortals.clear();
+        t.ringCopies.clear();
+        t.ringContact.clear();
+        t.repeatedRing = false;
+        t.ripples.clear();
+        t.watchRipples = false;
         t.swallowed.clear();
 
         // Let go of the rings the fake players were holding.
@@ -244,6 +300,7 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
 
     t.creatingTrajectory = true;
     g.creatingTrajectory = true;
+    t.watchRipples = true;
     t.mutedCount = 0;
 
     // The game remembers which player touches which object, and plays an orb's
@@ -329,9 +386,65 @@ void ShowTrajectory::ownTouchingRings(PlayerObject* fake, PlayerObject* real) {
     }
 
     own->removeAllObjects();
-    if (real->m_touchingRings) own->addObjectsFromArray(real->m_touchingRings);
+
+    if (auto* rings = real->m_touchingRings) {
+        for (unsigned i = 0; i < rings->count(); i++) {
+            auto* ring = typeinfo_cast<RingObject*>(rings->objectAtIndex(i));
+            if (auto* copy = ringCopy(ring)) own->addObject(copy);
+        }
+    }
 
     fake->m_touchingRings = own;
+}
+
+RingObject* ShowTrajectory::ringCopy(RingObject* ring) {
+    if (!ring) return nullptr;
+
+    RingObject* copy = nullptr;
+    auto it = t.ringCopies.find(ring);
+
+    if (it != t.ringCopies.end()) copy = it->second;
+    else {
+        // The game's own factory: right class, type and defaults for the id.
+        copy = typeinfo_cast<RingObject*>(GameObject::createWithKey(ring->m_objectID));
+        if (!copy) return nullptr;
+        t.ringCopies.emplace(ring, copy);
+    }
+
+    copy->m_uniqueID = ring->m_uniqueID;
+    copy->m_objectType = ring->m_objectType;
+    copy->m_objectRadius = ring->m_objectRadius;
+
+    copy->setPosition(ring->getPosition());
+    copy->setRotation(ring->getRotation());
+    if (copy->m_isFlipX != ring->m_isFlipX) copy->setFlipX(ring->m_isFlipX);
+    if (copy->m_isFlipY != ring->m_isFlipY) copy->setFlipY(ring->m_isFlipY);
+    copy->m_isObjectRectDirty = true;
+    copy->m_isOrientedBoxDirty = true;
+
+    copy->m_isReverse = ring->m_isReverse;
+    copy->m_isMultiActivate = ring->m_isMultiActivate;
+    copy->m_isTouchTriggered = ring->m_isTouchTriggered;
+    copy->m_isSpawnOnly = ring->m_isSpawnOnly;
+    copy->m_claimTouch = ring->m_claimTouch;
+    copy->m_activated = ring->m_activated;
+    copy->m_activatedByPlayer1 = ring->m_activatedByPlayer1;
+    copy->m_activatedByPlayer2 = ring->m_activatedByPlayer2;
+
+    auto* dash = typeinfo_cast<DashRingObject*>(ring);
+    auto* dashCopy = typeinfo_cast<DashRingObject*>(copy);
+    if (dash && dashCopy) {
+        dashCopy->m_dashSpeed = dash->m_dashSpeed;
+        dashCopy->m_endBoost = dash->m_endBoost;
+        dashCopy->m_maxDuration = dash->m_maxDuration;
+        dashCopy->m_allowCollide = dash->m_allowCollide;
+        dashCopy->m_stopSlide = dash->m_stopSlide;
+    }
+
+    // "No effects" is an option every object has; nobody should see this one.
+    copy->m_hasNoEffects = true;
+    copy->m_hasNoParticles = true;
+    return copy;
 }
 
 void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, const PlayerData& playerData, bool hold, bool inverted) {
@@ -390,8 +503,11 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     // through the game, then the real player's numbers are put back over it.
     bool dashing = realPlayer->m_isDashing && realPlayer->m_dashRing;
     if (dashing) {
-        fakePlayer->startDashing(realPlayer->m_dashRing);
-        syncFake();
+        if (auto* copy = typeinfo_cast<DashRingObject*>(ringCopy(realPlayer->m_dashRing))) {
+            fakePlayer->startDashing(copy);
+            syncFake();
+            fakePlayer->m_dashRing = copy;
+        }
         fakePlayer->m_isDashing = true;
     }
 
@@ -453,8 +569,9 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
             // Pads, orbs and portals are collected during the check and handled
             // after it, all against the same player box.
             t.scratchSpecials.clear();
+            t.touchedPortals.clear();
             pl->checkCollisions(fakePlayer, stepDelta, false);
-            if (!t.cancelTrajectory && !t.scratchSpecials.empty())
+            if (!t.cancelTrajectory && !(t.scratchSpecials.empty() && t.touchedPortals.empty()))
                 touchSpecials(pl, fakePlayer);
             t.seeding = false;
             if (t.cancelTrajectory) break;
@@ -521,46 +638,40 @@ namespace {
 
 }
 
+// Does the player's box touch this object's real hitbox? Same rules as the
+// game: round objects by their circle, tilted ones by their tilted box, and
+// everything else by the plain box.
+static bool touchesHitbox(GJBaseGameLayer* layer, PlayerObject* player, const cocos2d::CCRect& playerRect, GameObject* obj) {
+    if (obj->m_objectRadius > 0.f) return layer->playerCircleCollision(player, obj);
+
+    cocos2d::CCRect rect = obj->getObjectRect();
+    if (rect.size.width <= 0.f || rect.size.height <= 0.f) return false;
+    if (!playerRect.intersectsRect(rect)) return false;
+
+    // The plain box of a tilted object is the box around it, corners included.
+    float tilt = std::fmod(std::abs(obj->getObjectRotation()), 90.f);
+    if (tilt > 0.01f && tilt < 89.99f) {
+        if (OBB2D* box = obj->getOrientedBox()) {
+            std::vector<cocos2d::CCPoint> corners(box->m_corners.begin(), box->m_corners.end());
+            return polygonsOverlap(rectCorners(playerRect), corners);
+        }
+    }
+
+    return true;
+}
+
 bool ShowTrajectory::touchesHazard(GJBaseGameLayer* layer, PlayerObject* player, const std::vector<GameObject*>& hazards) {
     if (hazards.empty()) return false;
 
     player->m_isObjectRectDirty = true;
-    std::vector<cocos2d::CCPoint> playerBox = getVertices(player, player->GameObject::getObjectRect(), 0.f);
-
-    float minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
-    for (auto& v : playerBox) {
-        minX = std::min(minX, v.x); maxX = std::max(maxX, v.x);
-        minY = std::min(minY, v.y); maxY = std::max(maxY, v.y);
-    }
-    cocos2d::CCRect playerRect(minX, minY, maxX - minX, maxY - minY);
+    cocos2d::CCRect playerRect = player->GameObject::getObjectRect();
 
     for (GameObject* obj : hazards) {
         if (!obj) continue;
 
-        // Round hazards (saws) have a circular hitbox: use the game's own
-        // circle test, not the box around the circle.
-        if (obj->m_objectRadius > 0.f) {
-            if (layer->playerCircleCollision(player, obj)) {
-                L1_TRAJ_DBG("Trajectory: round hazard id {} radius {:.1f} kills", obj->m_objectID, obj->m_objectRadius);
-                return true;
-            }
-            continue;
-        }
+        if (!touchesHitbox(layer, player, playerRect, obj)) continue;
 
-        cocos2d::CCRect rect = obj->getObjectRect();
-        if (rect.size.width <= 0.f || rect.size.height <= 0.f) continue;
-        if (!playerRect.intersectsRect(rect)) continue;
-
-        // Rotated hazards: test their real rotated box, not the bounding rect.
-        float rot = std::fmod(std::abs(obj->getObjectRotation()), 90.f);
-        if (rot > 0.01f && rot < 89.99f) {
-            if (OBB2D* box = obj->getOrientedBox()) {
-                std::vector<cocos2d::CCPoint> corners(box->m_corners.begin(), box->m_corners.end());
-                if (!polygonsOverlap(playerBox, corners)) continue;
-            }
-        }
-
-        L1_TRAJ_DBG("Trajectory: box hazard id {} type {} kills", obj->m_objectID, static_cast<int>(obj->m_objectType));
+        L1_TRAJ_DBG("Trajectory: hazard id {} type {} kills", obj->m_objectID, static_cast<int>(obj->m_objectType));
         return true;
     }
 
@@ -758,22 +869,6 @@ void ShowTrajectory::hideFakeVisuals(PlayerObject* fake) {
     fake->setVisible(false);
 }
 
-// Ring touch test: the orb's hitbox is a circle that fits its box. Taken from
-// the box instead of the game's own radius so the line starts the moment the
-// player's box meets the orb, not when the middle of it does.
-static bool orbTouches(const cocos2d::CCRect& player, GameObject* orb, float& dist2) {
-    cocos2d::CCRect box = orb->getObjectRect();
-    float radius = std::min(box.size.width, box.size.height) * 0.5f;
-    float cx = box.getMidX();
-    float cy = box.getMidY();
-
-    float dx = std::max({ player.getMinX() - cx, 0.f, cx - player.getMaxX() });
-    float dy = std::max({ player.getMinY() - cy, 0.f, cy - player.getMaxY() });
-
-    dist2 = dx * dx + dy * dy;
-    return dist2 <= radius * radius;
-}
-
 void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
     fake->m_isObjectRectDirty = true;
     cocos2d::CCRect playerRect = fake->GameObject::getObjectRect();
@@ -793,27 +888,12 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         int type = static_cast<int>(obj->m_objectType);
         bool orb = trajtype::isOrb(type);
 
-        // Size, gravity and speed portals only set a value, so they are applied
-        // by hand every step the player overlaps them: the game's own code for
-        // them also lights up the real portal.
-        if (portalIDs.contains(obj->m_objectID)) {
-            if (playerRect.intersectsRect(obj->getObjectRect())) {
-                handlePortal(fake, obj->m_objectID);
-                fake->m_isObjectRectDirty = true;
-            }
-            continue;
-        }
-
         // An orb needs a click, and the line only "clicks" the one the player
         // is inside right now. An orb further along is passed without it, so a
         // jump that has to skip an orb still shows.
         if (orb && !t.seeding) continue;
 
-        float dist2 = 0.f;
-        bool touching = orb
-            ? (orbTouches(playerRect, obj, dist2) || layer->playerCircleCollision(fake, obj))
-            : playerRect.intersectsRect(obj->getObjectRect());
-        if (!touching) continue;
+        if (!touchesHitbox(layer, fake, playerRect, obj)) continue;
 
         // Fire once per touch: not while the player stays inside, and not for
         // a pad or portal the real game already handled before the first sub-step.
@@ -832,6 +912,9 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             if (compat::usedRings(fake).count(ring->m_uniqueID)) continue;
             if (t.lineReal && !ring->m_isMultiActivate && ring->hasBeenActivatedByPlayer(t.lineReal)) continue;
 
+            float dx = obj->getPositionX() - playerRect.getMidX();
+            float dy = obj->getPositionY() - playerRect.getMidY();
+            float dist2 = dx * dx + dy * dy;
             if (dist2 < bestDist) {
                 bestDist = dist2;
                 bestOrb = ring;
@@ -872,12 +955,22 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         fake->m_isObjectRectDirty = true;
     }
 
-    if (bestOrb) {
-        auto* ring = static_cast<RingObject*>(bestOrb);
+    // Size, gravity and speed portals the game reported. They only set a value,
+    // so they are applied on every step the player is inside.
+    for (GameObject* portal : t.touchedPortals)
+        handlePortal(fake, portal->m_objectID);
+    if (!t.touchedPortals.empty()) fake->m_isObjectRectDirty = true;
+
+    // Only the copy is clicked. The real orb would take this for a player
+    // touching it on every frame.
+    if (auto* ring = ringCopy(static_cast<RingObject*>(bestOrb))) {
         int type = static_cast<int>(ring->m_objectType);
 
         t.orbFired = true;
-        t.savedFlags.push_back({ ring, ring->m_activated, ring->m_activatedByPlayer1, ring->m_activatedByPlayer2 });
+        ring->m_activated = false;
+        ring->m_activatedByPlayer1 = false;
+        ring->m_activatedByPlayer2 = false;
+        if (!fake->m_touchingRings->containsObject(ring)) fake->m_touchingRings->addObject(ring);
         layer->m_gameState.m_activatedObjectIDs.clear(); // always a new touch
         t.firingSpecial = true;
 
@@ -1178,19 +1271,18 @@ class $modify(GJBaseGameLayer) {
                 if (i < valid) {
                     if (handHazard) hazards.push_back(obj);
 
-                    // Pads, orbs and portals stay disabled for GD too and are
-                    // handled by hand after the real check, so the game never
-                    // runs its own code (and its visuals) on the real objects.
-                    // Size, gravity and speed portals are always on: the line
-                    // is wrong without them.
-                    else if (portalIDs.contains(obj->m_objectID)
-                        || (wantPads && trajtype::isPad(type))
+                    // Pads, orbs and game-mode portals stay disabled for GD too
+                    // and are handled by hand after the real check.
+                    else if ((wantPads && trajtype::isPad(type))
                         || (wantOrbs && trajtype::isOrb(type))
                         || (wantPortals && trajtype::isModePortal(type)))
                         specials.push_back(obj);
                 }
 
-                if (handHazard || !objectTypes.contains(type) || collectibleIDs.contains(obj->m_objectID)) {
+                // Size, gravity and speed portals stay on: the game decides if
+                // the player touches them, with its exact hitboxes, and asks
+                // canBeActivatedByPlayer, which only takes note of it.
+                if (handHazard || (!objectTypes.contains(type) && !portalIDs.contains(obj->m_objectID)) || collectibleIDs.contains(obj->m_objectID)) {
                     disabledObjects.push_back(obj);
                     obj->m_isDisabled = true;
                     obj->m_isDisabled2 = true;
@@ -1225,7 +1317,7 @@ class $modify(GJBaseGameLayer) {
             if (t.firingSpecial)
                 return GJBaseGameLayer::canBeActivatedByPlayer(p0, p1);
 
-            ShowTrajectory::handlePortal(p0, p1->m_objectID);
+            if (portalIDs.contains(p1->m_objectID)) t.touchedPortals.push_back(p1);
 
             return false;
         }
@@ -1262,15 +1354,22 @@ class $modify(GJBaseGameLayer) {
     }
 
     void playerTouchedRing(PlayerObject * p0, RingObject * p1) {
-        if (!t.creatingTrajectory || t.firingSpecial)
-            GJBaseGameLayer::playerTouchedRing(p0, p1);
+        if (t.creatingTrajectory) {
+            if (t.firingSpecial) GJBaseGameLayer::playerTouchedRing(p0, p1);
+            return;
+        }
+
+        bool before = t.repeatedRing;
+        t.repeatedRing = sameVisit(p1);
+        GJBaseGameLayer::playerTouchedRing(p0, p1);
+        t.repeatedRing = before;
     }
 
     void playerTouchedTrigger(PlayerObject * p0, EffectGameObject * p1) {
         if (!t.creatingTrajectory)
             GJBaseGameLayer::playerTouchedTrigger(p0, p1);
-        else
-            ShowTrajectory::handlePortal(p0, p1->m_objectID);
+        else if (portalIDs.contains(p1->m_objectID))
+            t.touchedPortals.push_back(p1);
     }
 
     void activateSFXTrigger(SFXTriggerGameObject * p0) {
@@ -1318,8 +1417,16 @@ class $modify(PlayerObject) {
 
     // Only the simulation itself (touchSpecials) may fire an orb.
     void ringJump(RingObject * p0, bool p1) {
-        if (!t.creatingTrajectory || t.firingSpecial)
-            PlayerObject::ringJump(p0, p1);
+        if (t.creatingTrajectory) {
+            if (t.firingSpecial) PlayerObject::ringJump(p0, p1);
+            return;
+        }
+
+        // A click may show its own circle, even during the same visit.
+        bool before = t.repeatedRing;
+        if (m_jumpBuffered || m_stateRingJump) t.repeatedRing = false;
+        PlayerObject::ringJump(p0, p1);
+        t.repeatedRing = before;
     }
 
     // Pads are bumped by the game's own function during the simulation; this
@@ -1384,13 +1491,13 @@ class $modify(RingObject) {
 // ---------------------------------------------------------------------------
 // The one switch that keeps the simulation invisible (see swallowChild).
 // These are called for everything in the game, so outside of a simulation they
-// cost one bool.
+// cost a bool or two.
 // ---------------------------------------------------------------------------
 
 class $modify(cocos2d::CCNode) {
 
     void addChild(cocos2d::CCNode* child, int zOrder, int tag) {
-        if (!t.creatingTrajectory) return CCNode::addChild(child, zOrder, tag);
+        if (!t.creatingTrajectory && !t.watchRipples) return CCNode::addChild(child, zOrder, tag);
         if (swallowChild(this, child)) return;
 
         CCNode::addChild(child, zOrder, tag);

@@ -5,6 +5,7 @@
 #include "layout_mode.hpp"
 
 #include <chrono>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -56,8 +57,10 @@ class ShowTrajectory {
 public:
 
     static auto& get() {
-        static ShowTrajectory instance;
-        return instance;
+        // Never destroyed: it holds game objects, and at exit the game that
+        // would have to free them is already gone.
+        static ShowTrajectory* instance = new ShowTrajectory();
+        return *instance;
     }
 
 
@@ -121,9 +124,13 @@ public:
     // The fake players' own particles and trails live in the real level.
     static void hideFakeVisuals(PlayerObject* fake);
 
-    // Gives each fake player its own "touching rings" list (the practice-fix
-    // data copy would otherwise point it at the real player's list).
+    // Gives each fake player its own "touching rings" list, with copies of the
+    // orbs in it (the practice-fix data copy points it at the real list).
     static void ownTouchingRings(PlayerObject* fake, PlayerObject* real);
+
+    // The simulation's own copy of an orb, brought up to date. nullptr if the
+    // game can't make one.
+    static RingObject* ringCopy(RingObject* ring);
 
     static float tickDelta(PlayLayer* pl);
 
@@ -220,6 +227,27 @@ public:
         bool byPlayer2;
     };
     std::vector<ActivationFlags> savedFlags;
+
+    // The simulation never touches a real orb. Each one it needs is copied
+    // (an orb of its own that is not part of the level) and the copy is used.
+    std::unordered_map<RingObject*, geode::Ref<RingObject>> ringCopies;
+
+    // Size, gravity and speed portals the game itself says the fake player
+    // touches on this step.
+    std::vector<GameObject*> touchedPortals;
+
+    // An orb ripples once, when a player gets inside it. Level time of the last
+    // contact per orb; a ripple during an unbroken contact is a repeat.
+    std::unordered_map<int, double> ringContact;
+    bool repeatedRing = false; // the game is handling such a contact right now
+
+    // The same by position, for circles the game draws from anywhere else.
+    struct Ripple {
+        double time;
+        int count;
+    };
+    std::map<std::pair<int, int>, Ripple> ripples;
+    bool watchRipples = false; // the trajectory is being drawn in this level
 
     // Optional frame-time log (saved value "trajectory_debug_log").
     bool debugLog = false;
