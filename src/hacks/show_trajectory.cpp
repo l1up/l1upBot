@@ -254,6 +254,8 @@ namespace {
         t.firingSpecial = false;
         t.seeding = false;
         t.orbFired = false;
+        t.firedRing = nullptr;
+        t.probing = false;
         t.contactPrev.clear();
         t.contactNow.clear();
         t.savedFlags.clear();
@@ -540,10 +542,19 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
         fakePlayer->m_yVelocity, fakePlayer->m_isUpsideDown, fakePlayer->m_isOnGround
     };
 
+    // The orb the player is inside of takes the click. Looking for it runs a
+    // collision check, so the fake player is put back afterwards.
+    RingObject* startOrb = nullptr;
+    if (hold && !dashing && t.simOrbs) {
+        startOrb = orbAtStart(pl, fakePlayer, realPlayer, stepDelta);
+        syncFake();
+    }
+
     // Same order as a real tick: input, move, collide, rotate.
     if (hold) {
+        if (startOrb) clickOrb(pl, fakePlayer, startOrb);
         // Already held in a dash; another press could end it.
-        if (!dashing) fakePlayer->pushButton(static_cast<PlayerButton>(1));
+        else if (!dashing) fakePlayer->pushButton(static_cast<PlayerButton>(1));
     }
     else {
         fakePlayer->releaseButton(static_cast<PlayerButton>(1));
@@ -580,17 +591,6 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
             t.scratchSpecials.clear();
             t.touchedPortals.clear();
             pl->checkCollisions(fakePlayer, stepDelta, false);
-
-            // A spider's click may have moved it away from the orb it is in, so
-            // the orbs the real player is inside of are always looked at.
-            if (t.seeding && hold && !dashing && t.simOrbs && realPlayer->m_touchingRings) {
-                auto* rings = realPlayer->m_touchingRings;
-                for (unsigned r = 0; r < rings->count(); r++) {
-                    auto* ring = typeinfo_cast<RingObject*>(rings->objectAtIndex(r));
-                    if (ring && trajtype::isOrb(static_cast<int>(ring->m_objectType)))
-                        t.scratchSpecials.push_back(ring);
-                }
-            }
 
             if (!t.cancelTrajectory && !(t.scratchSpecials.empty() && t.touchedPortals.empty()))
                 touchSpecials(pl, fakePlayer);
@@ -890,6 +890,109 @@ void ShowTrajectory::hideFakeVisuals(PlayerObject* fake) {
     fake->setVisible(false);
 }
 
+bool ShowTrajectory::orbUsable(PlayerObject* fake, RingObject* ring) {
+    if (compat::usedRings(fake).count(ring->m_uniqueID)) return false;
+    return !t.lineReal || ring->m_isMultiActivate || !ring->hasBeenActivatedByPlayer(t.lineReal);
+}
+
+RingObject* ShowTrajectory::orbAtStart(PlayLayer* pl, PlayerObject* fake, PlayerObject* real, float dt) {
+    t.scratchSpecials.clear();
+
+    // Orbs around the player, as the game's own check would go through them.
+    t.probing = true;
+    pl->checkCollisions(fake, dt, false);
+    t.probing = false;
+    t.cancelTrajectory = false;
+
+    // And the ones the game says the player is touching.
+    if (auto* rings = real->m_touchingRings)
+        for (unsigned i = 0; i < rings->count(); i++)
+            if (auto* ring = typeinfo_cast<RingObject*>(rings->objectAtIndex(i)))
+                t.scratchSpecials.push_back(ring);
+
+    RingObject* best = nullptr;
+    float bestDist = FLT_MAX;
+    auto const& rect = t.beforeClick.rect;
+
+    for (GameObject* obj : t.scratchSpecials) {
+        if (!trajtype::isOrb(static_cast<int>(obj->m_objectType))) continue;
+
+        auto* ring = typeinfo_cast<RingObject*>(obj);
+        if (!ring || !orbUsable(fake, ring) || !touchesHitbox(pl, real, rect, ring)) continue;
+
+        float dx = ring->getPositionX() - rect.getMidX();
+        float dy = ring->getPositionY() - rect.getMidY();
+        float dist = dx * dx + dy * dy;
+        if (dist < bestDist) {
+            bestDist = dist;
+            best = ring;
+        }
+    }
+
+    t.scratchSpecials.clear();
+    return best;
+}
+
+void ShowTrajectory::clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* ring) {
+    auto* copy = ringCopy(ring);
+    if (!copy) {
+        fake->pushButton(static_cast<PlayerButton>(1));
+        return;
+    }
+
+    copy->m_activated = false;
+    copy->m_activatedByPlayer1 = false;
+    copy->m_activatedByPlayer2 = false;
+    if (!fake->m_touchingRings->containsObject(copy)) fake->m_touchingRings->addObject(copy);
+    pl->m_gameState.m_activatedObjectIDs.clear(); // always a new touch
+
+    // The fake player holds the copy, so the game's own press can give the
+    // click to it.
+    PlayerSig before = sigOf(fake);
+    t.firedRing = nullptr;
+    t.firingSpecial = true;
+    fake->pushButton(static_cast<PlayerButton>(1));
+
+    bool byPress = t.firedRing != nullptr;
+    if (!byPress) {
+        // The gamemode took the click instead (ball, swing and spider flip
+        // gravity on one). Undo that and click the orb directly.
+        auto const& old = t.beforeClick;
+        if (fake->m_isUpsideDown != old.upsideDown) fake->flipGravity(old.upsideDown, true);
+        fake->setPosition(old.position);
+        fake->m_position = old.absolute;
+        fake->m_yVelocity = old.yVelocity;
+        fake->m_isOnGround = old.onGround;
+
+        fake->ringJump(copy, true);
+        t.firedRing = copy;
+    }
+
+    aimDash(fake, t.firedRing);
+    t.firingSpecial = false;
+    t.orbFired = true;
+    fake->m_isObjectRectDirty = true;
+
+    L1_TRAJ_DBG("Trajectory: orb id {} type {} clicked at the start | by the game's press {} | yVel {:.4f} -> {:.4f} dash {} upsideDown {} -> {}",
+        ring->m_objectID, static_cast<int>(ring->m_objectType), byPress, before.yVel, fake->m_yVelocity, fake->m_isDashing, before.upsideDown, fake->m_isUpsideDown);
+}
+
+void ShowTrajectory::aimDash(PlayerObject* fake, RingObject* ring) {
+    if (!fake->m_isDashing) return;
+
+    for (auto& [real, copy] : t.ringCopies) {
+        if (copy.data() != ring) continue;
+
+        // This only reads the real orb, it is not a touch.
+        if (auto* dash = typeinfo_cast<DashRingObject*>(real)) {
+            fake->m_isDashing = false;
+            fake->startDashing(dash);
+            fake->m_isDashing = true;
+        }
+        return;
+    }
+}
+
 void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
     fake->m_isObjectRectDirty = true;
     cocos2d::CCRect playerRect = fake->GameObject::getObjectRect();
@@ -897,7 +1000,6 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
     // The orb the player is inside of (the closest one), fired after the rest.
     GameObject* bestOrb = nullptr;
     float bestDist = FLT_MAX;
-    bool bestTookClick = false;
 
     // Pads first: a size portal touched on the same step would shrink the
     // player off a pad it is standing on.
@@ -911,13 +1013,12 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         bool orb = trajtype::isOrb(type);
 
         // An orb needs a click, and the line only "clicks" the one the player
-        // is inside right now. An orb further along is passed without it, so a
+        // is inside right now (see clickOrb) or gets inside on its first step,
+        // when the press is still fresh. An orb further along is passed without it, so a
         // jump that has to skip an orb still shows.
         if (orb && !t.seeding) continue;
 
-        // Inside the orb already when the button goes down: the orb takes the click.
-        bool tookClick = orb && touchesHitbox(layer, fake, t.beforeClick.rect, obj);
-        if (!tookClick && !touchesHitbox(layer, fake, playerRect, obj)) continue;
+        if (!touchesHitbox(layer, fake, playerRect, obj)) continue;
 
         // Fire once per touch: not while the player stays inside, and not for
         // a pad or portal the real game already handled before the first sub-step.
@@ -932,9 +1033,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             auto* ring = typeinfo_cast<RingObject*>(obj);
             if (!ring) continue;
 
-            // Already used by the real player: another click does nothing.
-            if (compat::usedRings(fake).count(ring->m_uniqueID)) continue;
-            if (t.lineReal && !ring->m_isMultiActivate && ring->hasBeenActivatedByPlayer(t.lineReal)) continue;
+            if (!orbUsable(fake, ring)) continue;
 
             float dx = obj->getPositionX() - playerRect.getMidX();
             float dy = obj->getPositionY() - playerRect.getMidY();
@@ -942,7 +1041,6 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             if (dist2 < bestDist) {
                 bestDist = dist2;
                 bestOrb = ring;
-                bestTookClick = tookClick;
             }
         }
         else if (trajtype::isPad(type)) {
@@ -998,31 +1096,6 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         if (!fake->m_touchingRings->containsObject(ring)) fake->m_touchingRings->addObject(ring);
         layer->m_gameState.m_activatedObjectIDs.clear(); // always a new touch
 
-        // Ball, swing and spider flip gravity on a click. The real game gives
-        // the click to the orb instead; without this an orb that flips gravity
-        // too would flip it straight back.
-        bool undone = false;
-        if (bestTookClick && fake->m_isUpsideDown != t.beforeClick.upsideDown) {
-            fake->flipGravity(t.beforeClick.upsideDown, true);
-
-            // Only along the direction gravity pulls: the step forward stays.
-            auto pos = fake->getPosition();
-            auto absolute = fake->m_position;
-            if (fake->m_isSideways) {
-                pos.x = t.beforeClick.position.x;
-                absolute.x = t.beforeClick.absolute.x;
-            }
-            else {
-                pos.y = t.beforeClick.position.y;
-                absolute.y = t.beforeClick.absolute.y;
-            }
-            fake->setPosition(pos);
-            fake->m_position = absolute;
-            fake->m_yVelocity = t.beforeClick.yVelocity;
-            fake->m_isOnGround = t.beforeClick.onGround;
-            undone = true;
-        }
-
         t.firingSpecial = true;
 
         // 1. The game's own click on a ring, without its touch checks.
@@ -1045,19 +1118,12 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             }
         }
 
-        // The copy can't be trusted for the direction of a dash: take it from
-        // the real orb. This only reads the orb, it is not a touch.
-        auto* dashOrb = typeinfo_cast<DashRingObject*>(bestOrb);
-        if (dashOrb && fake->m_isDashing) {
-            fake->m_isDashing = false;
-            fake->startDashing(dashOrb);
-            fake->m_isDashing = true;
-        }
+        aimDash(fake, ring);
 
         t.firingSpecial = false;
 
-        L1_TRAJ_DBG("Trajectory: orb id {} type {} | {} line | gamemode click undone {} | force {} touch {} click {} | yVel {:.2f} -> {:.2f} dash {} | box {:.1f}x{:.1f} radius {:.1f} gameCircle {}",
-            ring->m_objectID, type, t.holdLine ? "hold" : "release", undone, byForce, byTouch, byClick, before.yVel, fake->m_yVelocity, fake->m_isDashing,
+        L1_TRAJ_DBG("Trajectory: orb id {} type {} | {} line | reached on the first step | force {} touch {} click {} | yVel {:.2f} -> {:.2f} dash {} | box {:.1f}x{:.1f} radius {:.1f} gameCircle {}",
+            ring->m_objectID, type, t.holdLine ? "hold" : "release", byForce, byTouch, byClick, before.yVel, fake->m_yVelocity, fake->m_isDashing,
             ring->getObjectRect().size.width, ring->getObjectRect().size.height, ring->m_objectRadius, layer->playerCircleCollision(fake, ring));
 
         fake->m_isObjectRectDirty = true;
@@ -1296,6 +1362,16 @@ class $modify(GJBaseGameLayer) {
 
     void collisionCheckObjects(PlayerObject * p0, compat::Vector<GameObject*>*objects, int p2, float p3) {
         if (t.creatingTrajectory) {
+            // Looking for the orb a line starts in: only take note of them.
+            if (t.probing) {
+                for (int i = 0; i < p2 && i < static_cast<int>(objects->size()); i++) {
+                    GameObject* obj = (*objects)[i];
+                    if (obj && !obj->m_isDisabled && !obj->m_isDisabled2 && trajtype::isOrb(static_cast<int>(obj->m_objectType)))
+                        t.scratchSpecials.push_back(obj);
+                }
+                return;
+            }
+
             auto& disabledObjects = t.scratchDisabled;
             auto& hazards = t.scratchHazards;
             auto& specials = t.scratchSpecials; // cleared before every check
@@ -1478,7 +1554,12 @@ class $modify(PlayerObject) {
     // Only the simulation itself (touchSpecials) may fire an orb.
     void ringJump(RingObject * p0, bool p1) {
         if (t.creatingTrajectory) {
-            if (t.firingSpecial) PlayerObject::ringJump(p0, p1);
+            if (!t.firingSpecial) return;
+
+            // Did this orb do anything? (See clickOrb.)
+            PlayerSig before = sigOf(this);
+            PlayerObject::ringJump(p0, p1);
+            if (!(sigOf(this) == before)) t.firedRing = p0;
             return;
         }
 

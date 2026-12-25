@@ -132,6 +132,19 @@ public:
     // game can't make one.
     static RingObject* ringCopy(RingObject* ring);
 
+    // Could the real player click this orb now (not used up yet)?
+    static bool orbUsable(PlayerObject* fake, RingObject* ring);
+
+    // The orb the player is inside of before the line starts, or nullptr.
+    static RingObject* orbAtStart(PlayLayer* pl, PlayerObject* fake, PlayerObject* real, float dt);
+
+    // Presses the button inside that orb: the orb gets the click right away,
+    // before the player moves, like in the real game.
+    static void clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* ring);
+
+    // A dash started by an orb's copy takes its direction from the real orb.
+    static void aimDash(PlayerObject* fake, RingObject* ring);
+
     static float tickDelta(PlayLayer* pl);
 
     static cocos2d::ccColor3B ccc3BFromccc4F(cocos2d::ccColor4F color) {
@@ -215,6 +228,8 @@ public:
     BeforeClick beforeClick;
 
     bool orbFired = false; // this line already clicked its one orb
+    RingObject* firedRing = nullptr; // the copy a simulated ringJump worked on
+    bool probing = false; // only looking for orbs, nothing is simulated
 
     // Objects the fake player overlapped on the previous / current physics
     // sub-step, so a pad or portal fires once per touch, not every tick.
