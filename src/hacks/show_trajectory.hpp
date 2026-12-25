@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -228,6 +229,11 @@ public:
     BeforeClick beforeClick;
 
     bool orbFired = false; // this line already clicked its one orb
+    // Orbs the real players used in this attempt (unique ID, is player 2). The
+    // game's own marks can outlive a restart: its "used rings" list, for one,
+    // is only emptied by the next press.
+    std::set<std::pair<int, bool>> usedOrbs;
+
     RingObject* firedRing = nullptr; // the copy a simulated ringJump worked on
     bool probing = false; // only looking for orbs, nothing is simulated
 

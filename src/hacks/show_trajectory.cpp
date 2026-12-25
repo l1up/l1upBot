@@ -255,6 +255,7 @@ namespace {
         t.seeding = false;
         t.orbFired = false;
         t.firedRing = nullptr;
+        t.usedOrbs.clear();
         t.probing = false;
         t.contactPrev.clear();
         t.contactNow.clear();
@@ -323,6 +324,10 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
     t.trajectoryNode()->clear();
     t.debugSegments = 0;
 
+    // Both Sides adds the lines for walking the other way, which only exists in
+    // platformer levels. Anywhere else they would be the same lines again.
+    bool bothSides = g.trajectoryBothSides && pl->m_levelSettings->m_platformerMode;
+
     // The state of each real player is saved once and shared by all its lines.
     if (t.player1Enabled && pl->m_player1) {
         PlayerData data = PlayerPracticeFixes::saveData(pl->m_player1);
@@ -330,7 +335,7 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
         createTrajectory(pl, t.fakePlayer1, pl->m_player1, data, true);
         createTrajectory(pl, t.fakePlayer2, pl->m_player1, data, false);
 
-        if (g.trajectoryBothSides) {
+        if (bothSides) {
             createTrajectory(pl, t.fakePlayer1, pl->m_player1, data, true, true);
             createTrajectory(pl, t.fakePlayer2, pl->m_player1, data, false, true);
         }
@@ -342,7 +347,7 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
         createTrajectory(pl, t.fakePlayer2, pl->m_player2, data, true);
         createTrajectory(pl, t.fakePlayer1, pl->m_player2, data, false);
 
-        if (g.trajectoryBothSides) {
+        if (bothSides) {
             createTrajectory(pl, t.fakePlayer2, pl->m_player2, data, true, true);
             createTrajectory(pl, t.fakePlayer1, pl->m_player2, data, false, true);
         }
@@ -891,8 +896,11 @@ void ShowTrajectory::hideFakeVisuals(PlayerObject* fake) {
 }
 
 bool ShowTrajectory::orbUsable(PlayerObject* fake, RingObject* ring) {
-    if (compat::usedRings(fake).count(ring->m_uniqueID)) return false;
-    return !t.lineReal || ring->m_isMultiActivate || !ring->hasBeenActivatedByPlayer(t.lineReal);
+    if (ring->m_isMultiActivate) return true;
+
+    auto* pl = PlayLayer::get();
+    bool player2 = pl && t.lineReal == pl->m_player2;
+    return !t.usedOrbs.contains({ ring->m_uniqueID, player2 });
 }
 
 RingObject* ShowTrajectory::orbAtStart(PlayLayer* pl, PlayerObject* fake, PlayerObject* real, float dt) {
@@ -943,6 +951,7 @@ void ShowTrajectory::clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* rin
     copy->m_activated = false;
     copy->m_activatedByPlayer1 = false;
     copy->m_activatedByPlayer2 = false;
+    compat::usedRings(fake).erase(copy->m_uniqueID); // a new press starts with none
     if (!fake->m_touchingRings->containsObject(copy)) fake->m_touchingRings->addObject(copy);
     pl->m_gameState.m_activatedObjectIDs.clear(); // always a new touch
 
@@ -1093,6 +1102,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         ring->m_activated = false;
         ring->m_activatedByPlayer1 = false;
         ring->m_activatedByPlayer2 = false;
+        compat::usedRings(fake).erase(ring->m_uniqueID);
         if (!fake->m_touchingRings->containsObject(ring)) fake->m_touchingRings->addObject(ring);
         layer->m_gameState.m_activatedObjectIDs.clear(); // always a new touch
 
@@ -1333,6 +1343,7 @@ class $modify(PlayLayer) {
     // was still waiting to be learned no longer matches what the game stores.
     void resetLevel() {
         t.lastRealPortalLearned = true;
+        t.usedOrbs.clear();
 
         PlayLayer::resetLevel();
     }
@@ -1566,8 +1577,14 @@ class $modify(PlayerObject) {
         // A click may show its own circle, even during the same visit.
         bool before = t.repeatedRing;
         if (m_jumpBuffered || m_stateRingJump) t.repeatedRing = false;
+        PlayerSig was = sigOf(this);
         PlayerObject::ringJump(p0, p1);
         t.repeatedRing = before;
+
+        // This orb is spent for this player until the next attempt.
+        auto* pl = PlayLayer::get();
+        if (p0 && pl && (this == pl->m_player1 || this == pl->m_player2) && !(sigOf(this) == was))
+            t.usedOrbs.insert({ p0->m_uniqueID, this == pl->m_player2 });
     }
 
     // Pads are bumped by the game's own function during the simulation; this

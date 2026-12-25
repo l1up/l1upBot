@@ -107,7 +107,7 @@ private:
 		input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
 		m_mainLayer->addChild(input);
 
-		addLabel("Both Sides", right, 211);
+		addLabel("Both Sides (Plat.)", right, 211);
 		addToggle(right, 190, menu_selector(TrajectorySettingsLayer::onToggle), Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
 
 		// Which players get a line
