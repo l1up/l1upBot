@@ -6,6 +6,7 @@
 #include "ui/render_settings_layer.hpp"
 #include "hacks/layout_mode.hpp"
 #include "hacks/show_trajectory.hpp"
+#include "hacks/frame_stepper.hpp"
 
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/modify/CCTouchDispatcher.hpp>
@@ -14,7 +15,7 @@
 
 const std::vector<std::string> keybindIDs = {
     "open_menu", "toggle_recording", "toggle_playing",
-    "toggle_render", "show_trajectory"
+    "toggle_render", "show_trajectory", "toggle_frame_stepper", "step_frame"
 };
 
 class $modify(CCKeyboardDispatcher) {
@@ -59,6 +60,9 @@ static void onKeybind(std::string_view id, bool down) {
 
   auto& g = Global::get();
 
+  // Letting go always counts, or the step would keep repeating.
+  if (id == "step_frame" && !down) FrameStepper::release();
+
   if (!down || (LevelEditorLayer::get() && !g.mod->getSettingValue<bool>("editor_keybinds")) || g.mod->getSettingValue<bool>("disable_keybinds"))
     return;
 
@@ -79,6 +83,12 @@ static void onKeybind(std::string_view id, bool down) {
 
   if (id == "toggle_playing")
     Macro::togglePlaying();
+
+  if (id == "toggle_frame_stepper" && PlayLayer::get())
+    FrameStepper::setActive(!FrameStepper::active());
+
+  if (id == "step_frame")
+    FrameStepper::press();
 
   if (id == "show_trajectory") {
     g.mod->setSavedValue("macro_show_trajectory", !g.mod->getSavedValue<bool>("macro_show_trajectory"));

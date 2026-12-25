@@ -37,6 +37,7 @@ public:
 	CCMenuItemToggler* recording = nullptr;
 	CCMenuItemToggler* playing = nullptr;
 	CCMenuItemToggler* trajectoryToggle = nullptr;
+	CCMenuItemToggler* frameStepperToggle = nullptr;
 	CCMenuItemToggler* renderToggle = nullptr;
 
 	CCLabelBMFont* actionsLabel = nullptr;

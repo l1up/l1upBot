@@ -1,5 +1,6 @@
 #include "ui/record_layer.hpp"
 #include "ui/game_ui.hpp"
+#include "hacks/frame_stepper.hpp"
 
 #include <Geode/modify/CCTextInputNode.hpp>
 
@@ -120,7 +121,8 @@ void Global::syncInputMods() {
 
   // A macro that records or plays, or the renderer: all of them step the game
   // in whole steps and are meant to be repeatable.
-  bool want = g.state != state::none || g.renderer.recording || g.renderer.recordingAudio;
+  // The Frame Stepper runs whole steps too.
+  bool want = g.state != state::none || g.renderer.recording || g.renderer.recordingAudio || FrameStepper::active();
 
   if (!checkedLeftover) {
     checkedLeftover = true;
@@ -604,6 +606,7 @@ $execute{
   }
 
   g.showTrajectory = g.mod->getSavedValue<bool>("macro_show_trajectory");
+  g.mod->setSavedValue("macro_frame_stepper", false); // never on at launch
   g.coinFinder = g.mod->getSavedValue<bool>("macro_coin_finder");
   g.seedEnabled = g.mod->getSavedValue<bool>("macro_seed_enabled");
   g.frameLabel = g.mod->getSettingValue<bool>("macro_show_frame_label");

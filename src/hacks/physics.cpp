@@ -1,4 +1,5 @@
 #include "../includes.hpp"
+#include "frame_stepper.hpp"
 
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
@@ -10,6 +11,7 @@
 // Real Time: with Lock Delta on, run as many fixed ticks per rendered frame as
 //   real time needs, so the game plays at normal speed. Off means exactly one
 //   tick per frame (game speed then follows your FPS).
+// Frame Stepper: holds the clock and runs single steps (frame_stepper.cpp).
 // Speed: scales time before it reaches the game (and pitches the music).
 
 namespace {
@@ -71,10 +73,18 @@ namespace {
     }
 
     // Only while recording or playing a macro; otherwise the game is vanilla.
+    // The Frame Stepper needs exact single steps with or without a macro.
     bool bypassActive() {
+        if (FrameStepper::holding()) return true;
+
         auto& g = Global::get();
         if (g.state == state::none) return false;
         return g.lockDelta || g.continuing || Global::getTPS() != 240.f;
+    }
+
+    // Without a macro the game keeps its own 240 steps per second.
+    double tickLength() {
+        return 1.0 / (Global::get().state == state::none ? 240.0 : Global::getTPS());
     }
 
 }
@@ -89,7 +99,29 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         if (!isPlayLayer(this) || !bypassActive())
             return GJBaseGameLayer::update(dt);
 
-        double tick = 1.0 / Global::getTPS();
+        double tick = tickLength();
+
+        if (FrameStepper::holding()) {
+            g.leftOver = 0.0;
+
+            for (int i = 0; i < FrameStepper::ticks(); i++) {
+                // Clicks made while the level was held all belong to this step,
+                // whatever the real time between them was.
+                bool onSteps = m_clickOnSteps;
+                bool betweenSteps = m_clickBetweenSteps;
+                m_clickOnSteps = false;
+                m_clickBetweenSteps = false;
+                m_resumeTimer = 0;
+
+                GJBaseGameLayer::update(static_cast<float>(tick));
+
+                m_clickOnSteps = onSteps;
+                m_clickBetweenSteps = betweenSteps;
+
+                if (static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this))->m_isPaused || m_player1->m_isDead) break;
+            }
+            return;
+        }
 
         // Lock Delta without Real Time: one tick per rendered frame.
         if (g.lockDelta && !g.realTime && !g.continuing) {
@@ -136,7 +168,7 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         if (!isPlayLayer(this) || !bypassActive())
             return GJBaseGameLayer::getModifiedDelta(dt);
 
-        double tick = 1.0 / Global::getTPS();
+        double tick = tickLength();
 
         if (m_resumeTimer > 0) {
             m_resumeTimer--;
@@ -150,7 +182,7 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         // Lock Delta: every update is exactly one step (or nothing while resuming).
         // No remainder is carried, so an attempt, a checkpoint load or a pause can't
         // leave the next step with a different size.
-        if (g.lockDelta) {
+        if (g.lockDelta || FrameStepper::holding()) {
             m_extraDelta = 0.0;
             return dt > 0.f ? step : 0.0;
         }
@@ -176,6 +208,8 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
         // Click Between Frames and similar mods are off while a macro runs.
         Global::syncInputMods();
 
+        FrameStepper::beginFrame();
+
         // The renderer drives time itself.
         if (g.renderer.recording || g.renderer.recordingAudio || !PlayLayer::get()) {
             Global::updatePitch(1.f);
@@ -188,6 +222,11 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
 
         if (speed != 1.f)
             g.safeMode = true;
+
+        // Everything on the game's clock moves as far as the steps do. Without a
+        // step only menus and the like see time pass; the level gets none.
+        if (FrameStepper::holding())
+            return CCScheduler::update(FrameStepper::ticks() > 0 ? static_cast<float>(FrameStepper::ticks() * tickLength()) : dt);
 
         CCScheduler::update(dt * speed);
     }

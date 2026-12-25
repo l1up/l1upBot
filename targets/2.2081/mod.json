@@ -4,7 +4,7 @@
 		"win": "2.2081",
 		"android": "2.2081"
 	},
-	"version": "2.3.0",
+	"version": "2.4.0",
 	"id": "l1up.l1upbot",
 	"name": "l1upBot",
 	"developer": "l1up",
@@ -50,6 +50,36 @@
 			"description": "Toggles Show Trajectory.",
 			"default": "Alt+T",
 			"migrate-from": "zilko.xdbot/show_trajectory"
+		},
+		"toggle_frame_stepper": {
+			"type": "keybind",
+			"name": "Toggle Frame Stepper",
+			"description": "Turns the frame stepper on or off.",
+			"default": "Alt+C",
+			"migrate-from": "zilko.xdbot/toggle_frame_stepper"
+		},
+		"step_frame": {
+			"type": "keybind",
+			"name": "Advance Frame",
+			"description": "Advances one physics step while the frame stepper is on. Hold to keep advancing.",
+			"default": "V",
+			"migrate-from": "zilko.xdbot/step_frame"
+		},
+		"frame_stepper_hold_delay": {
+			"name": "Frame Stepper Hold Delay",
+			"description": "How long to hold Advance Frame before it starts repeating, in milliseconds.",
+			"type": "int",
+			"default": 300,
+			"min": 50,
+			"max": 2000
+		},
+		"frame_stepper_speed": {
+			"name": "Frame Stepper Hold Speed",
+			"description": "Steps per second while Advance Frame is held.",
+			"type": "int",
+			"default": 15,
+			"min": 1,
+			"max": 240
 		},
 		"toggle_render": {
 			"type": "keybind",

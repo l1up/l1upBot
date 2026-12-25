@@ -7,6 +7,7 @@
 #include "mirror_settings_layer.hpp"
 #include "../hacks/coin_finder.hpp"
 #include "../hacks/show_trajectory.hpp"
+#include "../hacks/frame_stepper.hpp"
 
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/utils/web.hpp>
@@ -30,7 +31,8 @@ const std::vector<std::vector<RecordSetting>> settings {
 	},
 	{
 		{ "Ignore inputs:", "macro_ignore_inputs", InputType::None },
-		{ "Desync Check:", "macro_desync_check", InputType::None }
+		{ "Desync Check:", "macro_desync_check", InputType::None },
+		{ "Frame Stepper:", "macro_frame_stepper", InputType::None }
 	}
 };
 
@@ -406,6 +408,8 @@ void RecordLayer::toggleSetting(CCObject* obj) {
         g.coinFinder = value;
         if (!value) CoinFinder::finderOff();
     }
+
+    if (id == "macro_frame_stepper") FrameStepper::setActive(value, false);
 
     if (id == "macro_show_trajectory") {
         g.showTrajectory = value;
@@ -979,6 +983,7 @@ bool RecordLayer::setup() {
 
 void RecordLayer::setToggleMember(CCMenuItemToggler* toggle, std::string id) {
     if (id == "macro_show_trajectory") trajectoryToggle = toggle;
+    if (id == "macro_frame_stepper") frameStepperToggle = toggle;
 }
 
 void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
@@ -1185,6 +1190,7 @@ void RecordLayer::goToSettingsPage(int page) {
     nodes.clear();
 
     trajectoryToggle = nullptr;
+    frameStepperToggle = nullptr;
     seedInput = nullptr;
     tpsInput = nullptr;
     frameOffsetInput = nullptr;
