@@ -120,7 +120,7 @@ public:
 
     static void open(bool instant = false) {
         MacroEditLayer* layer = create();
-        layer->m_noElasticity = instant;
+        layer->m_noElasticity = true;
         layer->show();
     }
 

@@ -59,10 +59,14 @@ namespace {
         return pl->m_gameState.m_levelTime;
     }
 
+    bool levelEnded(PlayLayer* pl) {
+        return pl->m_levelEndAnimationStarted || pl->m_hasCompletedLevel;
+    }
+
     bool canHold(PlayLayer* pl) {
         auto& g = Global::get();
         if (!s.active || g.renderer.recording || g.renderer.recordingAudio || g.continuing) return false;
-        if (!pl->m_started || pl->m_levelEndAnimationStarted || pl->m_hasCompletedLevel) return false;
+        if (!pl->m_started || levelEnded(pl)) return false;
 
         // The respawn has to be able to happen.
         return pl->m_player1 && !pl->m_player1->m_isDead;
@@ -178,13 +182,13 @@ namespace {
         menu->setID("frame-stepper-menu"_spr);
         pl->addChild(menu);
 
-        // Left edge, above the platformer controls. The off button is kept away
+        // Right edge, above the platformer jump button. The off button is kept away
         // from the step button so one isn't hit for the other.
         auto* arrow = CCSprite::createWithSpriteFrameName("GJ_arrow_02_001.png");
         arrow->setFlipX(true);
         arrow->setOpacity(150);
         if (auto* step = StepButton::create(arrow)) {
-            step->setPosition({ 38.f, winSize.height / 2.f });
+            step->setPosition({ winSize.width - 38.f, winSize.height / 2.f });
             step->setID("step-button"_spr);
             step->setVisible(false);
             menu->addChild(step);
@@ -194,7 +198,7 @@ namespace {
         auto* cross = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
         cross->setOpacity(150);
         if (auto* off = OffButton::create(cross)) {
-            off->setPosition({ 38.f, winSize.height / 2.f + 62.f });
+            off->setPosition({ winSize.width - 38.f, winSize.height / 2.f + 62.f });
             off->setID("off-button"_spr);
             off->setVisible(false);
             menu->addChild(off);
@@ -204,7 +208,8 @@ namespace {
 
     void updateInterface(PlayLayer* pl) {
         auto& g = Global::get();
-        bool rendering = g.renderer.recording || g.renderer.recordingAudio;
+        // Nothing to step through once the level is complete.
+        bool rendering = g.renderer.recording || g.renderer.recordingAudio || levelEnded(pl);
 
         bool buttons = !rendering && FrameStepper::showButtons();
 
@@ -270,6 +275,10 @@ bool FrameStepper::showButtons() {
 
 void FrameStepper::setActive(bool on, bool updateMenu) {
     auto& g = Global::get();
+
+    // Not during the level complete animation (key or button).
+    auto* pl = PlayLayer::get();
+    if (on && updateMenu && pl && levelEnded(pl)) return;
 
     s.active = on;
     resetPress();

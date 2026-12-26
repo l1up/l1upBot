@@ -29,6 +29,7 @@ const int sidesButtons[4] = { 1, 2, 4, 5 };
         class* ret = new class(); \
         if (ret->geode::Popup::init(width, height, Utils::getTexture().c_str()) && ret->setup()) { \
             ret->autorelease(); \
+            ret->m_noElasticity = true; /* no pop-up animation, Speed would slow it down */ \
             return ret; \
         } \
         delete ret; \
@@ -118,9 +119,6 @@ public:
     bool stopPlaying = false;
     // The editor playtest that is running was started to play the macro.
     bool editorRun = false;
-    // Diagnostics for such a run.
-    bool editorDriftLogged = false;
-    int editorSkipLogsLeft = 0;
     float tps = 240.f;
     float speed = 1.f;
     float currentPitch = 1.f;
@@ -213,6 +211,15 @@ public:
     // A start position never begins in the recorded state, so its check measures
     // how far playback drifts from the offset it started with, not the offset.
     bool midStartRun = false;
+    // Buttons the macro was holding where a start position begins, that aren't
+    // pressed yet (see resumeHolds in main.cpp).
+    struct ResumedHold {
+        int button;
+        bool player2;
+        int pressed;  // frame of the press in the macro
+        int released; // and of the release
+    };
+    std::vector<ResumedHold> resumedHolds;
     bool startOffsetSet = false;
     cocos2d::CCPoint startOffset = {0.f, 0.f};
     int startChecksLeft = 0;

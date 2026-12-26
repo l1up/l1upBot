@@ -9,6 +9,7 @@ public:
     static MacroInfoLayer* create() {
         MacroInfoLayer* ret = new MacroInfoLayer();
         if (ret->geode::Popup::init(417, 268, "square01_001.png", CCRectZero) && ret->setup()) {
+            ret->m_noElasticity = true;
             ret->autorelease();
             return ret;
         }

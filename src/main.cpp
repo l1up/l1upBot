@@ -408,13 +408,6 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     if (stepTiming()) {
       if (frame != g.lastStepFrame) {
-        // Every step should be the next frame.
-        if (g.lastStepFrame != -1 && frame != g.lastStepFrame + 1 && g.editorSkipLogsLeft > 0) {
-          g.editorSkipLogsLeft--;
-          log::info("  Editor went from frame {} to {} in one step (levelTime {:.9f}, timeWarp {:.3f})",
-            g.lastStepFrame, frame, m_gameState.m_levelTime, m_gameState.m_timeWarp);
-        }
-
         g.lastStepFrame = frame;
         g.previousFrame = frame;
 
@@ -638,9 +631,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     bool applyAll = g.frameFixes || g.continuing;
     bool applyInputs = g.inputFixes && !applyAll;
-    // In the editor drift is always looked for, but without Desync Check it only
-    // goes to the log.
-    bool check = (g.desyncCheck || !pl) && !applyAll && !g.desyncWarned;
+    bool check = g.desyncCheck && !applyAll && !g.desyncWarned;
 
     // Inputs are stored in frame order, so "does this frame have an input" is a lookup.
     auto hasInputAt = [&](int frame) {
@@ -696,21 +687,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
           fix.frame, diff.x, diff.y, g.midStartRun ? " (start position)" : "", off);
       }
 
-      if (!pl && !g.editorDriftLogged && off > 0.02f) {
-        g.editorDriftLogged = true;
-        log::info("  Editor starts to drift at frame {}: P1 is {} | recorded ({:.4f}, {:.4f}) yVel {:.4f} rot {:.3f} | off ({:.4f}, {:.4f}), next input is at frame {}",
-          fix.frame, playerState(m_player1), fix.p1.pos.x, fix.p1.pos.y, fix.p1.yVel, fix.p1.rotation, diff.x, diff.y,
-          g.currentAction < g.macro.inputs.size() ? static_cast<int>(g.macro.inputs[g.currentAction].frame) : -1);
-      }
-
       if (off > 0.5f) {
         g.desyncWarned = true;
         // The editor has no percentage; the x position says where to look there.
         std::string where = pl ? fmt::format("{:.1f}%", pl->getCurrentPercent()) : fmt::format("x {:.0f}", m_player1->getPositionX());
         log::info("Desync at frame {} ({}), off by {:.3f} (P1 off ({:.4f}, {:.4f}), started {:.4f}, {:.4f})",
           fix.frame, where, off, diff.x, diff.y, g.startOffset.x, g.startOffset.y);
-        if (g.desyncCheck)
-          Notification::create(fmt::format("Desynced at {} (off by {:.2f})", where, off), NotificationIcon::Warning, 2.f)->show();
+        Notification::create(fmt::format("Desynced at {} (off by {:.2f})", where, off), NotificationIcon::Warning, 2.f)->show();
       }
     }
   }
@@ -850,6 +833,92 @@ class $modify(BGLHook, GJBaseGameLayer) {
     log::info("  Start aligned: a step is {:.4f} long, moved {:.4f} along x ({:.4f} of a step)", perTick, shift, g.alignTicks);
   }
 
+  // What a button the macro is holding does at this frame, from the recording.
+  enum class HoldEffect { None, Steady, Acts };
+
+  HoldEffect holdEffect(PlayerObject* player, bool secondIcon, int macroFrame) {
+    // These follow the button all the time.
+    if (player->m_isShip || player->m_isDart) return HoldEffect::Steady;
+
+    // For the others a hold only shows when it makes the player jump, or sets off
+    // an orb: the vertical speed changes at once instead of bit by bit.
+    auto const& fixes = Global::get().macro.frameFixes;
+    auto hi = std::upper_bound(fixes.begin(), fixes.end(), macroFrame,
+      [](int f, auto const& fix) { return f < static_cast<int>(fix.frame); });
+    if (hi == fixes.begin() || hi == fixes.end()) return HoldEffect::None;
+
+    auto const& now = secondIcon ? (hi - 1)->p2 : (hi - 1)->p1;
+    auto const& next = secondIcon ? hi->p2 : hi->p1;
+
+    double change = std::abs(next.yVel - now.yVel);
+    double byGravity = 2.0 + 0.3 * (static_cast<int>(hi->frame) - static_cast<int>((hi - 1)->frame));
+    bool landed = std::abs(next.yVel) < 1.0;
+
+    return change > byGravity && !landed ? HoldEffect::Acts : HoldEffect::None;
+  }
+
+  // Pressing a button the moment a start position begins is a new click for the
+  // game, while in the recording that click was used up earlier (by a dash orb,
+  // say) and the button was only still down. So the press waits until the hold
+  // does something in the recording, or is dropped when it's released first.
+  void resumeHolds(int macroFrame) {
+    auto& g = Global::get();
+    bool twoPlayers = m_levelSettings->m_twoPlayerMode;
+
+    for (size_t i = 0; i < g.resumedHolds.size();) {
+      auto hold = g.resumedHolds[i];
+      bool flag = Macro::flipControls() ? !hold.player2 : hold.player2;
+      bool done = false;
+
+      if (macroFrame >= hold.released) {
+        log::info("  Held button {} was released at frame {} without doing anything, not pressed", hold.button, hold.released);
+        done = true;
+      }
+      else {
+        // The flag means player 1; one-player levels ignore it.
+        bool second = twoPlayers && !flag;
+        PlayerObject* player = second ? m_player2 : m_player1;
+        HoldEffect effect = holdEffect(player, second, macroFrame);
+
+        if (effect == HoldEffect::None && !twoPlayers && m_gameState.m_isDualMode)
+          effect = holdEffect(m_player2, true, macroFrame);
+
+        if (effect != HoldEffect::None) {
+          log::info("  Held button {} pressed at frame {} ({})", hold.button, macroFrame, effect == HoldEffect::Steady ? "ship or wave" : "it acts here in the recording");
+
+          // In these modes a click does something of its own (flips gravity, flaps),
+          // which the recorded hold didn't: keep the button down, undo the rest.
+          // Not inside an orb, there the click goes to the orb.
+          bool clicks = player->m_isBall || player->m_isBird || player->m_isSpider || player->m_isSwing;
+          bool inOrb = player->m_touchingRings && player->m_touchingRings->count() > 0;
+          bool undo = clicks && !inOrb;
+
+          auto position = player->getPosition();
+          auto absolute = player->m_position;
+          double yVelocity = player->m_yVelocity;
+          bool upsideDown = player->m_isUpsideDown;
+          bool onGround = player->m_isOnGround;
+
+          GJBaseGameLayer::handleButton(true, hold.button, flag);
+
+          if (undo) {
+            if (player->m_isUpsideDown != upsideDown) player->flipGravity(upsideDown, true);
+            player->setPosition(position);
+            player->m_position = absolute;
+            player->m_yVelocity = yVelocity;
+            player->m_isOnGround = onGround;
+          }
+
+          g.safeMode = true;
+          done = true;
+        }
+      }
+
+      if (done) g.resumedHolds.erase(g.resumedHolds.begin() + i);
+      else i++;
+    }
+  }
+
   void handlePlaying(int frame) {
     auto& g = Global::get();
     if (m_levelEndAnimationStarted) {
@@ -890,6 +959,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     // it loads there is just the start position again (after a death, say).
     // A fresh attempt also reaches step 2 first now and then, so that isn't one.
     bool firstStep = g.attemptFirstStep;
+    if (firstStep) g.resumedHolds.clear();
     bool midStart = firstStep && macroFrame > 2 && !(m_isPracticeMode && g.respawnFrame != -1);
     g.attemptFirstStep = false;
 
@@ -898,13 +968,6 @@ class $modify(BGLHook, GJBaseGameLayer) {
       g.respawnFrame = -1;
       logMidStart(macroFrame);
       located = locateStart(frame, macroFrame);
-    }
-    else if (firstStep && !PlayLayer::get()) {
-      // A playtest from the beginning. A level always starts on the same step,
-      // the editor's clock may not agree with where the player is, and a single
-      // step off makes every click early or late. Go by the position here too.
-      located = locateStart(frame, macroFrame);
-      midStart = located && macroFrame > 2;
     }
 
     g.midStartFrame = midStart ? macroFrame : -1;
@@ -930,15 +993,24 @@ class $modify(BGLHook, GJBaseGameLayer) {
     // (a ball flips gravity, a UFO flaps, a cube jumps) once per press, so they are
     // skipped, and only the buttons the macro is holding at this frame get pressed.
     if (midStart) {
-      struct Held { int button; bool player2; bool down; };
+      struct Held { int button; bool player2; bool down; int frame; };
       std::vector<Held> held;
+
+      // In a one-player level either side's button is the same button.
+      bool twoPlayers = m_levelSettings->m_twoPlayerMode;
+      auto same = [&](auto const& in, int button, bool player2) {
+        return in.button == button && (!twoPlayers || in.player2 == player2);
+      };
 
       while (g.currentAction < g.macro.inputs.size() && static_cast<int>(g.macro.inputs[g.currentAction].frame) < macroFrame) {
         auto const& in = g.macro.inputs[g.currentAction];
 
-        auto it = std::find_if(held.begin(), held.end(), [&](Held const& h) { return h.button == in.button && h.player2 == in.player2; });
-        if (it == held.end()) held.push_back({ in.button, in.player2, in.down });
-        else it->down = in.down;
+        auto it = std::find_if(held.begin(), held.end(), [&](Held const& h) { return same(h, in.button, in.player2); });
+        if (it == held.end()) held.push_back({ in.button, in.player2, in.down, static_cast<int>(in.frame) });
+        else {
+          it->down = in.down;
+          it->frame = static_cast<int>(in.frame);
+        }
 
         g.currentAction++;
       }
@@ -946,11 +1018,29 @@ class $modify(BGLHook, GJBaseGameLayer) {
       for (auto const& h : held) {
         if (!h.down) continue;
 
+        int released = INT_MAX;
+        for (size_t i = g.currentAction; i < g.macro.inputs.size(); i++) {
+          if (!same(g.macro.inputs[i], h.button, h.player2)) continue;
+          released = static_cast<int>(g.macro.inputs[i].frame);
+          break;
+        }
+
+        log::info("  Button {} is held here in the macro: pressed at frame {}, released at {}", h.button, h.frame, released);
+
+        // The jump button is pressed when it matters (resumeHolds). Left and right
+        // have no click to waste, and without recorded speeds there's no telling.
+        if (h.button == 1 && stepTiming() && !g.macro.frameFixes.empty() && g.macro.frameFixes.front().p1.hasVel) {
+          g.resumedHolds.push_back({ h.button, h.player2, h.frame, released });
+          continue;
+        }
+
         bool flag = Macro::flipControls() ? !h.player2 : h.player2;
         GJBaseGameLayer::handleButton(true, h.button, flag);
         g.safeMode = true;
       }
     }
+
+    if (!g.resumedHolds.empty()) resumeHolds(macroFrame);
 
     while (g.currentAction < g.macro.inputs.size() && macroFrame >= g.macro.inputs[g.currentAction].frame) {
       auto input = g.macro.inputs[g.currentAction];

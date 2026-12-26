@@ -5,6 +5,7 @@
 #include <Geode/modify/CCMenu.hpp>
 
 #include <algorithm>
+#include <functional>
 #ifndef GEODE_IS_WINDOWS
 #include <sys/stat.h>
 #endif
@@ -325,7 +326,7 @@ bool LoadMacroLayer::setup(geode::Popup* layer, geode::Popup* layer2, bool autos
 	sortIcon = CCNode::create();
 	sortIcon->setPosition(sortSpr->getContentSize() / 2);
 	sortSpr->addChild(sortIcon);
-	updateSortIcon();
+	fillSortIcon(sortIcon, sort);
 
 	CCMenuItemSpriteExtra* sortBtn = CCMenuItemSpriteExtra::create(sortSpr, this, menu_selector(LoadMacroLayer::onSort));
 	sortBtn->setPosition({-147, 100});
@@ -416,16 +417,110 @@ void LoadMacroLayer::clearSearch(CCObject*) {
 	reloadList(0);
 }
 
-void LoadMacroLayer::onSort(CCObject*) {
-	sort = static_cast<Sort>((static_cast<int>(sort) + 1) % 4);
-	Mod::get()->setSavedValue("load_menu_sort", static_cast<int>(sort));
+namespace {
 
-	updateSortIcon();
+	// The list that drops down from the sort button. A tap next to it closes it.
+	class SortList : public geode::Popup {
+
+		using Fill = std::function<void(CCNode*, int)>;
+		using Pick = std::function<void(int)>;
+
+		Pick pick;
+		bool tappedOutside = false;
+
+		bool setup(cocos2d::CCPoint topLeft, int current, Fill const& fill) {
+			constexpr const char* names[] = { "Newest first", "Name A-Z", "Oldest first", "Name Z-A" };
+			constexpr float rowHeight = 23.f;
+
+			m_closeBtn->setVisible(false);
+			m_closeBtn->setPosition({ -5000.f, -5000.f });
+
+			Utils::setBackgroundColor(m_bgSprite);
+			m_mainLayer->setPosition(topLeft + CCPoint(m_size.width / 2.f, -m_size.height / 2.f));
+
+			for (int i = 0; i < 4; i++) {
+				auto* row = CCSprite::create();
+				row->setContentSize({ m_size.width - 12.f, rowHeight - 2.f });
+
+				auto* icon = CCNode::create();
+				icon->setPosition({ 18.f, row->getContentSize().height / 2.f });
+				fill(icon, i);
+				row->addChild(icon);
+
+				auto* label = CCLabelBMFont::create(names[i], "bigFont.fnt");
+				label->setAnchorPoint({ 0.f, 0.5f });
+				label->setPosition({ 38.f, row->getContentSize().height / 2.f });
+				label->limitLabelWidth(row->getContentSize().width - 42.f, 0.36f, 0.1f);
+				if (i == current) label->setColor({ 90, 255, 90 });
+				row->addChild(label);
+
+				auto* btn = CCMenuItemSpriteExtra::create(row, this, menu_selector(SortList::onPick));
+				btn->setTag(i);
+				btn->m_scaleMultiplier = 1.05f;
+				btn->setPosition({ m_size.width / 2.f, m_size.height - 7.f - rowHeight * (i + 0.5f) });
+				m_buttonMenu->addChild(btn);
+			}
+
+			return true;
+		}
+
+		void onPick(CCObject* obj) {
+			int index = static_cast<CCNode*>(obj)->getTag();
+			Pick callback = std::move(pick);
+
+			onClose(nullptr);
+			if (callback) callback(index);
+		}
+
+		bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
+			auto point = m_mainLayer->convertTouchToNodeSpace(touch);
+			tappedOutside = !CCRect(0.f, 0.f, m_size.width, m_size.height).containsPoint(point);
+			return true;
+		}
+
+		void ccTouchEnded(CCTouch*, CCEvent*) override {
+			if (tappedOutside) onClose(nullptr);
+		}
+
+	public:
+
+		static SortList* create(cocos2d::CCPoint topLeft, int current, Fill const& fill, Pick pick) {
+			auto* ret = new SortList();
+			if (ret->geode::Popup::init(128.f, 106.f, Utils::getTexture().c_str()) && ret->setup(topLeft, current, fill)) {
+				ret->pick = std::move(pick);
+				ret->m_noElasticity = true;
+				ret->setOpacity(0); // the load menu stays as bright as it is
+				ret->autorelease();
+				return ret;
+			}
+			delete ret;
+			return nullptr;
+		}
+
+	};
+
+}
+
+void LoadMacroLayer::onSort(CCObject* obj) {
+	auto* btn = static_cast<CCNode*>(obj);
+	auto corner = btn->convertToWorldSpace({ 0.f, -2.f });
+
+	auto* list = SortList::create(corner, static_cast<int>(sort),
+		[](CCNode* node, int index) { fillSortIcon(node, static_cast<Sort>(index)); },
+		[this](int index) { setSort(index); });
+	if (list) list->show();
+}
+
+void LoadMacroLayer::setSort(int index) {
+	sort = static_cast<Sort>(index);
+	Mod::get()->setSavedValue("load_menu_sort", index);
+
+	fillSortIcon(sortIcon, sort);
 	reloadList(0);
 }
 
 // A clock or "Ab", and an arrow next to it.
-void LoadMacroLayer::updateSortIcon() {
+void LoadMacroLayer::fillSortIcon(CCNode* sortIcon, Sort sort) {
 	sortIcon->removeAllChildrenWithCleanup(true);
 
 	bool byName = sort == Sort::Name || sort == Sort::NameReverse;

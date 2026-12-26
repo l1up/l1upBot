@@ -51,6 +51,8 @@ public:
 	// the usual order: newest first, A to Z.
 	enum class Sort { Date, Name, DateReverse, NameReverse };
 
+	static void fillSortIcon(CCNode* node, Sort sort);
+
 	CCNode* sortIcon = nullptr;
 	Sort sort = Sort::Date;
 
@@ -101,7 +103,7 @@ public:
 
 	void onSort(CCObject*);
 
-	void updateSortIcon();
+	void setSort(int index);
 
 	void onTab(CCObject*);
 

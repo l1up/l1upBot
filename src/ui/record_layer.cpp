@@ -123,8 +123,12 @@ RecordLayer* RecordLayer::openMenu(bool instant) {
 
     RecordLayer* layer = create();
     layer->cursorWasHidden = cursor;
-    layer->m_noElasticity = instant;
+    // No animation: it runs on the game's clock, so Speed would slow it down.
+    layer->m_noElasticity = true;
+    GLubyte opacity = layer->getOpacity();
     layer->show();
+    layer->stopAllActions(); // the background's fade
+    layer->setOpacity(opacity);
 
     g.layer = static_cast<geode::Popup*>(layer);
 
@@ -193,11 +197,15 @@ void RecordLayer::updateFrameOffsetWarning() {
     if (warningSprite) warningSprite->setVisible(value != 0);
 }
 
-void RecordLayer::onAccuracy(CCObject*) {
+void RecordLayer::onAccuracy(CCObject* obj) {
     auto& g = Global::get();
-    // Vanilla -> Frame Fixes -> Input Fixes -> Vanilla
-    std::string next = g.frameFixes ? "Input Fixes" : (g.inputFixes ? "Vanilla" : "Frame Fixes");
-    Global::setAccuracy(next);
+    constexpr const char* modes[] = { "Vanilla", "Input Fixes", "Frame Fixes" };
+
+    // The arrows' tags: 0 is left, 1 is right.
+    int current = g.frameFixes ? 2 : (g.inputFixes ? 1 : 0);
+    int next = (current + (static_cast<CCNode*>(obj)->getTag() == 0 ? 2 : 1)) % 3;
+
+    Global::setAccuracy(modes[next]);
     goToSettingsPage(g.currentPage);
 }
 
@@ -1000,15 +1008,28 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
         auto& g = Global::get();
         std::string mode = g.frameFixes ? "Frame Fixes" : (g.inputFixes ? "Input Fixes" : "Vanilla");
 
-        ButtonSprite* spr = ButtonSprite::create(mode.c_str());
-        spr->setScale(0.42f);
+        CCLabelBMFont* modeLbl = CCLabelBMFont::create(mode.c_str(), "bigFont.fnt");
+        modeLbl->limitLabelWidth(56.f, 0.34f, 0.1f);
+        modeLbl->setPosition(ccp(139, yPos));
+        modeLbl->setID("accuracy-label"_spr);
 
-        CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(RecordLayer::onAccuracy));
-        btn->setPosition(ccp(150, yPos));
-        btn->setID("accuracy-button"_spr);
+        nodes.push_back(static_cast<CCNode*>(modeLbl));
+        menu->addChild(modeLbl);
 
-        nodes.push_back(static_cast<CCNode*>(btn));
-        menu->addChild(btn);
+        // An arrow on each side, like the selector in the mod settings.
+        for (int side = 0; side < 2; side++) {
+            CCSprite* arrow = CCSprite::createWithSpriteFrameName("navArrowBtn_001.png");
+            arrow->setFlipX(side == 0);
+            arrow->setScale(0.32f);
+
+            CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(arrow, this, menu_selector(RecordLayer::onAccuracy));
+            btn->setPosition(ccp(side == 0 ? 102 : 176, yPos));
+            btn->setTag(side);
+            btn->setID(side == 0 ? "accuracy-left"_spr : "accuracy-right"_spr);
+
+            nodes.push_back(static_cast<CCNode*>(btn));
+            menu->addChild(btn);
+        }
 
         CCSprite* infoSpr = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
         infoSpr->setScale(0.45f);
