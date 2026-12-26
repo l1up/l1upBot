@@ -408,6 +408,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     if (stepTiming()) {
       if (frame != g.lastStepFrame) {
+        // Every step should be the next frame.
+        if (g.lastStepFrame != -1 && frame != g.lastStepFrame + 1 && g.editorSkipLogsLeft > 0) {
+          g.editorSkipLogsLeft--;
+          log::info("  Editor went from frame {} to {} in one step (levelTime {:.9f}, timeWarp {:.3f})",
+            g.lastStepFrame, frame, m_gameState.m_levelTime, m_gameState.m_timeWarp);
+        }
+
         g.lastStepFrame = frame;
         g.previousFrame = frame;
 
@@ -631,7 +638,9 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     bool applyAll = g.frameFixes || g.continuing;
     bool applyInputs = g.inputFixes && !applyAll;
-    bool check = g.desyncCheck && !applyAll && !g.desyncWarned;
+    // In the editor drift is always looked for, but without Desync Check it only
+    // goes to the log.
+    bool check = (g.desyncCheck || !pl) && !applyAll && !g.desyncWarned;
 
     // Inputs are stored in frame order, so "does this frame have an input" is a lookup.
     auto hasInputAt = [&](int frame) {
@@ -687,13 +696,21 @@ class $modify(BGLHook, GJBaseGameLayer) {
           fix.frame, diff.x, diff.y, g.midStartRun ? " (start position)" : "", off);
       }
 
+      if (!pl && !g.editorDriftLogged && off > 0.02f) {
+        g.editorDriftLogged = true;
+        log::info("  Editor starts to drift at frame {}: P1 is {} | recorded ({:.4f}, {:.4f}) yVel {:.4f} rot {:.3f} | off ({:.4f}, {:.4f}), next input is at frame {}",
+          fix.frame, playerState(m_player1), fix.p1.pos.x, fix.p1.pos.y, fix.p1.yVel, fix.p1.rotation, diff.x, diff.y,
+          g.currentAction < g.macro.inputs.size() ? static_cast<int>(g.macro.inputs[g.currentAction].frame) : -1);
+      }
+
       if (off > 0.5f) {
         g.desyncWarned = true;
         // The editor has no percentage; the x position says where to look there.
         std::string where = pl ? fmt::format("{:.1f}%", pl->getCurrentPercent()) : fmt::format("x {:.0f}", m_player1->getPositionX());
         log::info("Desync at frame {} ({}), off by {:.3f} (P1 off ({:.4f}, {:.4f}), started {:.4f}, {:.4f})",
           fix.frame, where, off, diff.x, diff.y, g.startOffset.x, g.startOffset.y);
-        Notification::create(fmt::format("Desynced at {} (off by {:.2f})", where, off), NotificationIcon::Warning, 2.f)->show();
+        if (g.desyncCheck)
+          Notification::create(fmt::format("Desynced at {} (off by {:.2f})", where, off), NotificationIcon::Warning, 2.f)->show();
       }
     }
   }
@@ -875,8 +892,6 @@ class $modify(BGLHook, GJBaseGameLayer) {
     bool firstStep = g.attemptFirstStep;
     bool midStart = firstStep && macroFrame > 2 && !(m_isPracticeMode && g.respawnFrame != -1);
     g.attemptFirstStep = false;
-    g.midStartFrame = midStart ? macroFrame : -1;
-    if (firstStep) g.midStartRun = midStart;
 
     bool located = false;
     if (midStart) {
@@ -884,6 +899,16 @@ class $modify(BGLHook, GJBaseGameLayer) {
       logMidStart(macroFrame);
       located = locateStart(frame, macroFrame);
     }
+    else if (firstStep && !PlayLayer::get()) {
+      // A playtest from the beginning. A level always starts on the same step,
+      // the editor's clock may not agree with where the player is, and a single
+      // step off makes every click early or late. Go by the position here too.
+      located = locateStart(frame, macroFrame);
+      midStart = located && macroFrame > 2;
+    }
+
+    g.midStartFrame = midStart ? macroFrame : -1;
+    if (firstStep) g.midStartRun = midStart;
 
     // Any fresh attempt (level start or start position, not a practice checkpoint):
     // the first step measures, the second one moves the player onto the grid.

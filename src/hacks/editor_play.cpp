@@ -44,13 +44,17 @@ class $modify(LevelEditorLayer) {
         g.startOffset = cocos2d::CCPoint(0.f, 0.f);
         g.startChecksLeft = 6;
         g.stepLogsLeft = 3;
+        g.editorDriftLogged = false;
+        g.editorSkipLogsLeft = 5;
 
         g.editorRun = true;
         LevelEditorLayer::onPlaytest();
 
         log::info("Editor playtest plays the macro: {} inputs, levelTime {:.9f}, player x {:.4f}",
             g.macro.inputs.size(), m_gameState.m_levelTime, m_player1 ? m_player1->getPositionX() : 0.f);
-        Notification::create("Playing macro", NotificationIcon::Info, 0.75f)->show();
+        log::info("  TPS {} lockDelta {} realTime {} speed {} | progress {} extraDelta {:.9f} timeWarp {:.3f} resumeTimer {} smoothFix {} | recorded startPhase {:.6f}, first fix at frame {}",
+            Global::getTPS(), g.lockDelta, g.realTime, Global::getSpeed(), m_gameState.m_currentProgress, m_extraDelta, m_gameState.m_timeWarp, m_resumeTimer,
+            m_playTestSmoothFix, g.macro.startPhase, g.macro.frameFixes.empty() ? -1 : static_cast<int>(g.macro.frameFixes.front().frame));
     }
 
     void onStopPlaytest() {

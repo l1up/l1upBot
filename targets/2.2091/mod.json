@@ -120,7 +120,7 @@
 		},
 		"macro_auto_save": {
 			"name": "Enable Auto Saving",
-			"description": "Saves the macro automatically (set it up from the Autosaves button in the menu).",
+			"description": "Saves the macro automatically (set it up from the Autosaves tab in the load menu).",
 			"type": "bool",
 			"default": false
 		},
@@ -203,7 +203,7 @@
 		},
 		"editor_keybinds": {
 			"name": "Keybinds on editor",
-			"description": "Enables keybinds while on the level editor.",
+			"description": "Enables the other keybinds in the level editor too. The menu keybind always works there.",
 			"type": "bool",
 			"default": false
 		},

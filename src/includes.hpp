@@ -118,6 +118,9 @@ public:
     bool stopPlaying = false;
     // The editor playtest that is running was started to play the macro.
     bool editorRun = false;
+    // Diagnostics for such a run.
+    bool editorDriftLogged = false;
+    int editorSkipLogsLeft = 0;
     float tps = 240.f;
     float speed = 1.f;
     float currentPitch = 1.f;

@@ -1,3 +1,4 @@
+#include <ctime>
 #include "utils.hpp"
 
 std::string Utils::narrow(const wchar_t* str) {
@@ -173,9 +174,10 @@ std::string Utils::formatTime(std::time_t time) {
 #else
     localtime_r(&time, &tm);
 #endif
-    std::ostringstream oss;
-    oss << std::put_time(&tm, "%Y-%m-%d %H:%M:%S");
-    return oss.str();
+    // No stream here: they can crash on Android in mods built for Geode 6.1.
+    char text[32] = {};
+    std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &tm);
+    return text;
 }
 
 int Utils::copyFile(const std::string& sourcePath, const std::string& destinationPath) {

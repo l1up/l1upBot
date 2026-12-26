@@ -28,4 +28,16 @@ public:
     static void press();
     static void release();
 
+    // Options from the settings popup.
+    static constexpr int maxStepSize = 60;
+    #ifdef GEODE_IS_MOBILE
+    static constexpr bool buttonsByDefault = true;
+    #else
+    static constexpr bool buttonsByDefault = false;
+    #endif
+
+    static int stepSize();
+    static bool showLabel();
+    static bool showButtons();
+
 };

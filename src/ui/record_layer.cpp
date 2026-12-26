@@ -4,6 +4,7 @@
 #include "render_presets_layer.hpp"
 #include "autoclicker_settings_layer.hpp"
 #include "trajectory_settings_layer.hpp"
+#include "frame_stepper_settings_layer.hpp"
 #include "mirror_settings_layer.hpp"
 #include "../hacks/coin_finder.hpp"
 #include "../hacks/show_trajectory.hpp"
@@ -32,7 +33,7 @@ const std::vector<std::vector<RecordSetting>> settings {
 	{
 		{ "Ignore inputs:", "macro_ignore_inputs", InputType::None },
 		{ "Desync Check:", "macro_desync_check", InputType::None },
-		{ "Frame Stepper:", "macro_frame_stepper", InputType::None }
+		{ "Frame Stepper:", "macro_frame_stepper", InputType::Settings, 0.325f, menu_selector(FrameStepperSettingsLayer::open) }
 	}
 };
 
@@ -727,16 +728,6 @@ bool RecordLayer::setup() {
 
     btn->setPosition(ccp(-115, 34));
     menu->addChild(btn);
-
-    {
-        ButtonSprite* autosavesSprite = ButtonSprite::create("Autosaves");
-        autosavesSprite->setScale(0.35f);
-
-        CCMenuItemSpriteExtra* autosavesBtn = CCMenuItemSpriteExtra::create(autosavesSprite, this, menu_selector(RecordLayer::onAutosaves));
-        autosavesBtn->setPosition(ccp(-118, 88));
-        autosavesBtn->setID("autosaves-button"_spr);
-        menu->addChild(autosavesBtn);
-    }
 
     btnSprite = ButtonSprite::create("Continue");
     btnSprite->setScale(0.4f);

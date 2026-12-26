@@ -63,8 +63,18 @@ static void onKeybind(std::string_view id, bool down) {
   // Letting go always counts, or the step would keep repeating.
   if (id == "step_frame" && !down) FrameStepper::release();
 
-  if (!down || (LevelEditorLayer::get() && !g.mod->getSettingValue<bool>("editor_keybinds")) || g.mod->getSettingValue<bool>("disable_keybinds"))
+  if (!down || g.mod->getSettingValue<bool>("disable_keybinds"))
     return;
+
+  if (LevelEditorLayer::get() && !PlayLayer::get()) {
+    // The menu always opens. The rest is a setting, their keys may be taken there.
+    if (id != "open_menu" && !g.mod->getSettingValue<bool>("editor_keybinds"))
+      return;
+
+    // Typing in one of the editor's text fields.
+    if (g.focusedInput && g.focusedInput->isRunning())
+      return;
+  }
 
   if (g.state != state::recording && g.mod->getSettingValue<bool>("recording_only_keybinds"))
     return;

@@ -172,8 +172,6 @@ namespace {
         pl->addChild(s.label);
         s.labelFrame = -1;
 
-        #ifdef GEODE_IS_MOBILE
-
         auto* menu = CCMenu::create();
         menu->setPosition({ 0.f, 0.f });
         menu->setZOrder(300);
@@ -202,19 +200,19 @@ namespace {
             menu->addChild(off);
             s.offButton = off;
         }
-
-        #endif
     }
 
     void updateInterface(PlayLayer* pl) {
         auto& g = Global::get();
         bool rendering = g.renderer.recording || g.renderer.recordingAudio;
 
-        if (s.stepButton) s.stepButton->setVisible(!rendering && (s.active || g.state == state::recording));
-        if (s.offButton) s.offButton->setVisible(!rendering && s.active);
+        bool buttons = !rendering && FrameStepper::showButtons();
+
+        if (s.stepButton) s.stepButton->setVisible(buttons && (s.active || g.state == state::recording));
+        if (s.offButton) s.offButton->setVisible(buttons && s.active);
         if (!s.label) return;
 
-        s.label->setVisible(!rendering && s.active);
+        s.label->setVisible(!rendering && s.active && FrameStepper::showLabel());
         if (!s.label->isVisible()) return;
 
         int frame = g.state == state::none
@@ -227,8 +225,7 @@ namespace {
     }
 
     int takeTicks() {
-        int ticks = s.pending;
-        s.pending = 0;
+        int size = FrameStepper::stepSize();
 
         if (s.pressed) {
             auto* mod = Mod::get();
@@ -238,12 +235,19 @@ namespace {
 
             if (held > 0.0) {
                 int due = 1 + static_cast<int>(held * rate);
-                ticks += due - s.repeats;
+                s.pending += (due - s.repeats) * size;
                 s.repeats = due;
+
+                // Slower than asked for: keep one press waiting, not a queue
+                // that goes on after letting go.
+                s.pending = std::min(s.pending, std::max(size, maxTicksPerFrame));
             }
         }
 
-        return std::clamp(ticks, 0, maxTicksPerFrame);
+        // A big press is spread over a few frames.
+        int ticks = std::clamp(s.pending, 0, maxTicksPerFrame);
+        s.pending -= ticks;
+        return ticks;
     }
 
 }
@@ -251,6 +255,18 @@ namespace {
 bool FrameStepper::active() { return s.active; }
 bool FrameStepper::holding() { return s.holding; }
 int FrameStepper::ticks() { return s.ticks; }
+
+int FrameStepper::stepSize() {
+    return std::clamp(Mod::get()->getSavedValue<int>("frame_stepper_step_size", 1), 1, maxStepSize);
+}
+
+bool FrameStepper::showLabel() {
+    return Mod::get()->getSavedValue<bool>("frame_stepper_label", true);
+}
+
+bool FrameStepper::showButtons() {
+    return Mod::get()->getSavedValue<bool>("frame_stepper_buttons", buttonsByDefault);
+}
 
 void FrameStepper::setActive(bool on, bool updateMenu) {
     auto& g = Global::get();
@@ -267,7 +283,7 @@ void FrameStepper::setActive(bool on, bool updateMenu) {
 void FrameStepper::press() {
     if (!s.active || !PlayLayer::get()) return;
 
-    s.pending = std::min(s.pending + 1, maxTicksPerFrame);
+    s.pending = std::min(s.pending + stepSize(), std::max(stepSize(), maxTicksPerFrame));
     s.pressed = true;
     s.pressedAt = Clock::now();
     s.repeats = 0;

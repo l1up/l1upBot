@@ -47,7 +47,17 @@ public:
 	CCMenu* menu = nullptr;
 
 	CCMenuItemToggler* selectAllToggle = nullptr;
-	CCMenuItemToggler* sortToggle = nullptr;
+	// The sort button goes through these in order. The arrow points down for
+	// the usual order: newest first, A to Z.
+	enum class Sort { Date, Name, DateReverse, NameReverse };
+
+	CCNode* sortIcon = nullptr;
+	Sort sort = Sort::Date;
+
+	// Tabs of the load menu.
+	ButtonSprite* macrosTab = nullptr;
+	ButtonSprite* autosavesTab = nullptr;
+	CCMenuItemSpriteExtra* autosaveSettingsBtn = nullptr;
 
 	CCMenuItemToggler* p1Toggle = nullptr;
 	CCMenuItemToggler* p2Toggle = nullptr;
@@ -64,7 +74,6 @@ public:
 
 	bool isAutosaves = false;
 	bool isMerge = false;
-	bool invertSort = false;
 
 	static LoadMacroLayer* create(geode::Popup* layer, geode::Popup* layer2, bool autosaves);
 
@@ -90,5 +99,11 @@ public:
 
 	void onImportMacro(CCObject*);
 
-	void updateSort(CCObject*);
+	void onSort(CCObject*);
+
+	void updateSortIcon();
+
+	void onTab(CCObject*);
+
+	void updateTabs();
 };

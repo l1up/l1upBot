@@ -4,6 +4,11 @@
 
 #include <Geode/modify/CCMenu.hpp>
 
+#include <algorithm>
+#ifndef GEODE_IS_WINDOWS
+#include <sys/stat.h>
+#endif
+
 class $modify(CCMenu) {
 	virtual bool ccTouchBegan(cocos2d::CCTouch* touch, cocos2d::CCEvent* event) {
 		CCScene* scene = CCDirector::sharedDirector()->getRunningScene();
@@ -216,9 +221,7 @@ void LoadMacroLayer::onImportMacro(CCObject*) {
 
 bool LoadMacroLayer::setup(geode::Popup* layer, geode::Popup* layer2, bool autosaves) {
 
-	#ifdef GEODE_IS_ANDROID
-	invertSort = true;
-	#endif
+	sort = static_cast<Sort>(std::clamp(Mod::get()->getSavedValue<int>("load_menu_sort", 0), 0, 3));
 
 	menu = CCMenu::create();
 	menu->setZOrder(110);
@@ -284,35 +287,50 @@ bool LoadMacroLayer::setup(geode::Popup* layer, geode::Popup* layer2, bool autos
 
 		menu->addChild(btn);
 
-		if (isAutosaves) {
-			spr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
-			spr->setScale(0.55f);
-			btn = CCMenuItemSpriteExtra::create(
-				spr,
-				this,
-				menu_selector(AutoSaveLayer::open)
-			);
-			btn->setPosition(ccp(15, -121));
+		// Only on the autosaves tab.
+		spr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
+		spr->setScale(0.55f);
+		autosaveSettingsBtn = CCMenuItemSpriteExtra::create(
+			spr,
+			this,
+			menu_selector(AutoSaveLayer::open)
+		);
+		autosaveSettingsBtn->setPosition(ccp(15, -121));
+		menu->addChild(autosaveSettingsBtn);
 
-			menu->addChild(btn);
-		}
+		// The tabs take the place of the title.
+		m_title->setVisible(false);
+
+		macrosTab = ButtonSprite::create("Macros", "bigFont.fnt", "GJ_button_01.png", 0.6f);
+		macrosTab->setScale(0.55f);
+		btn = CCMenuItemSpriteExtra::create(macrosTab, this, menu_selector(LoadMacroLayer::onTab));
+		btn->setPosition(ccp(-48, 128));
+		btn->setTag(0);
+		btn->setID("macros-tab"_spr);
+		menu->addChild(btn);
+
+		autosavesTab = ButtonSprite::create("Autosaves", "bigFont.fnt", "GJ_button_01.png", 0.6f);
+		autosavesTab->setScale(0.55f);
+		btn = CCMenuItemSpriteExtra::create(autosavesTab, this, menu_selector(LoadMacroLayer::onTab));
+		btn->setPosition(ccp(42, 128));
+		btn->setTag(1);
+		btn->setID("autosaves-tab"_spr);
+		menu->addChild(btn);
+
+		updateTabs();
 	}
 
-	CCSprite* spr1 = CCSprite::create("GJ_button_01.png");
-	CCSprite* spr2 = CCSprite::createWithSpriteFrameName("GJ_sortIcon_001.png");
-	spr2->setPosition({20, 20});
-	spr1->addChild(spr2);
+	CCSprite* sortSpr = CCSprite::create("GJ_button_01.png");
+	sortSpr->setScale(0.62f);
+	sortIcon = CCNode::create();
+	sortIcon->setPosition(sortSpr->getContentSize() / 2);
+	sortSpr->addChild(sortIcon);
+	updateSortIcon();
 
-	CCSprite* spr3 = CCSprite::create("GJ_button_02.png");
-	CCSprite* spr4 = CCSprite::createWithSpriteFrameName("GJ_sortIcon_001.png");
-	spr4->setPosition({20, 20});
-	spr3->addChild(spr4);
-
-	sortToggle = CCMenuItemToggler::create(spr1, spr3, this, menu_selector(LoadMacroLayer::updateSort));
-	sortToggle->setPosition({-145, 100});
-	sortToggle->setScale(0.55f);
-	sortToggle->toggle(false);
-	menu->addChild(sortToggle);
+	CCMenuItemSpriteExtra* sortBtn = CCMenuItemSpriteExtra::create(sortSpr, this, menu_selector(LoadMacroLayer::onSort));
+	sortBtn->setPosition({-147, 100});
+	sortBtn->setID("sort-button"_spr);
+	menu->addChild(sortBtn);
 
 	CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
 	CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
@@ -398,50 +416,116 @@ void LoadMacroLayer::clearSearch(CCObject*) {
 	reloadList(0);
 }
 
-void LoadMacroLayer::updateSort(CCObject*) {
-	if (!sortToggle) return;
+void LoadMacroLayer::onSort(CCObject*) {
+	sort = static_cast<Sort>((static_cast<int>(sort) + 1) % 4);
+	Mod::get()->setSavedValue("load_menu_sort", static_cast<int>(sort));
 
-	invertSort = !sortToggle->isToggled();
-
-	#ifdef GEODE_IS_ANDROID
-	invertSort = !invertSort;
-	#endif
-
+	updateSortIcon();
 	reloadList(0);
+}
+
+// A clock or "Ab", and an arrow next to it.
+void LoadMacroLayer::updateSortIcon() {
+	sortIcon->removeAllChildrenWithCleanup(true);
+
+	bool byName = sort == Sort::Name || sort == Sort::NameReverse;
+	bool reverse = sort == Sort::DateReverse || sort == Sort::NameReverse;
+
+	CCNode* what = nullptr;
+	if (!byName) what = CCSprite::createWithSpriteFrameName("GJ_timeIcon_001.png");
+	if (!what) what = CCLabelBMFont::create(byName ? "Ab" : "Date", "bigFont.fnt");
+
+	auto fit = [](CCNode* node, float width, float height) {
+		auto size = node->getContentSize();
+		if (size.width > 0.f && size.height > 0.f)
+			node->setScale(std::min(width / size.width, height / size.height));
+	};
+
+	fit(what, 19.f, 19.f);
+	what->setPosition({-6.f, 1.f});
+	sortIcon->addChild(what);
+
+	CCSprite* arrow = CCSprite::createWithSpriteFrameName("navArrowBtn_001.png");
+	if (!arrow) arrow = CCSprite::createWithSpriteFrameName("GJ_arrow_02_001.png");
+	if (!arrow) return;
+
+	// navArrowBtn points right; turned a quarter it points down.
+	fit(arrow, 14.f, 11.f);
+	arrow->setRotation(reverse ? -90.f : 90.f);
+	arrow->setPosition({10.f, 1.f});
+	sortIcon->addChild(arrow);
+}
+
+void LoadMacroLayer::onTab(CCObject* obj) {
+	bool autosaves = static_cast<CCNode*>(obj)->getTag() == 1;
+	if (autosaves == isAutosaves) return;
+
+	isAutosaves = autosaves;
+	updateTabs();
+	reloadList(0);
+}
+
+void LoadMacroLayer::updateTabs() {
+	macrosTab->updateBGImage(isAutosaves ? "GJ_button_05.png" : "GJ_button_01.png");
+	autosavesTab->updateBGImage(isAutosaves ? "GJ_button_01.png" : "GJ_button_05.png");
+	autosaveSettingsBtn->setVisible(isAutosaves);
 }
 
 void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 	cocos2d::CCSize winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
 
 	std::filesystem::path path = Utils::getPathSetting(isAutosaves ? "autosaves_folder" : "macros_folder");
-	std::vector<std::filesystem::path> macros;
-	for (auto const& entry : file::readDirectory(Utils::fromStd(path)).unwrapOrDefault())
-		macros.push_back(Utils::toStd(entry));
+
+	struct Entry {
+		std::filesystem::path path;
+		std::string name;
+		std::string sortName;
+		std::time_t date = 0;
+	};
+	std::vector<Entry> macros;
+
+	for (auto const& found : file::readDirectory(Utils::fromStd(path)).unwrapOrDefault()) {
+		Entry entry;
+		entry.path = Utils::toStd(found);
+
+		auto extension = entry.path.extension();
+		if (extension != ".gdr" && extension != ".xd" && extension != ".json") continue;
+
+		std::string file = entry.path.filename().string();
+		entry.name = file.substr(0, file.find_last_of('.'));
+
+		if (extension == ".json")
+			entry.name = entry.name.substr(0, entry.name.find_last_of('.'));
+
+		entry.sortName = Utils::toLower(entry.name);
+		if (search != "" && entry.sortName.find(search) == std::string::npos) continue;
+
+#ifdef GEODE_IS_WINDOWS
+		entry.date = Utils::getFileCreationTime(entry.path);
+#else
+		struct stat info;
+		if (stat(entry.path.c_str(), &info) == 0) entry.date = info.st_mtime;
+#endif
+
+		macros.push_back(std::move(entry));
+	}
+
+	std::stable_sort(macros.begin(), macros.end(), [this](Entry const& a, Entry const& b) {
+		switch (sort) {
+			case Sort::Name: return a.sortName < b.sortName;
+			case Sort::NameReverse: return b.sortName < a.sortName;
+			// Files from the same second: by name, so the list never jumps around.
+			case Sort::DateReverse: return a.date != b.date ? a.date < b.date : a.sortName < b.sortName;
+			default: return a.date != b.date ? a.date > b.date : a.sortName < b.sortName;
+		}
+	});
 
 	CCArray* cells = CCArray::create();
 
-	for (int i = invertSort ? macros.size() - 1 : 0; invertSort ? i >= 0 : i < macros.size(); invertSort ? --i : ++i) {
+	for (auto const& entry : macros)
+		cells->addObject(MacroCell::create(entry.path, entry.name, entry.date, menuLayer, mergeLayer, static_cast<CCLayer*>(this)));
 
-		if (macros[i].extension() != ".gdr" && macros[i].extension() != ".xd" && macros[i].extension() != ".json") continue;
-
-		std::string name = macros[i].filename().string().substr(0, macros[i].filename().string().find_last_of('.'));
-
-		if (macros[i].extension() == ".json")
-			name = name.substr(0, name.find_last_of('.'));
-
-		if (Utils::toLower(name).find(search) == std::string::npos && search != "") continue;
-
-		std::time_t date;
-
-#ifdef GEODE_IS_WINDOWS
-		date = Utils::getFileCreationTime(macros[i]);
-#endif
-
-		MacroCell* cell = MacroCell::create(macros[i], name, date, menuLayer, mergeLayer, static_cast<CCLayer*>(this));
-		cells->addObject(cell);
-	}
-
-	macroCountLbl->setString(fmt::format("{} Macros", std::to_string(cells->count())).c_str());
+	macroCountLbl->setString(fmt::format("{} {}", cells->count(), isAutosaves ? "Autosaves" : "Macros").c_str());
 
 	if (cells->count() == 0) {
 		CCLabelBMFont* lbl = CCLabelBMFont::create(isAutosaves ? "No Autosaves" : "No Macros", "bigFont.fnt");
@@ -599,17 +683,10 @@ bool MacroCell::init(std::filesystem::path path, std::string name, std::time_t d
 
 	lbl->setPosition({ 10, 23 });
 
-#ifdef GEODE_IS_WINDOWS
-	std::string subText = Utils::formatTime(date) + " | ";
-
+	std::string subText = date != 0 ? Utils::formatTime(date) + " | " : "";
 	subText += autosave ? "Auto Save" : path.extension().string();
 
 	lbl = CCLabelBMFont::create(subText.c_str(), "chatFont.fnt");
-#else
-	std::string subText = autosave ? "Auto Save" : path.extension().string();
-
-	lbl = CCLabelBMFont::create(subText.c_str(), "chatFont.fnt");
-#endif
 
 	lbl->setPosition({ 10, 9 });
 	lbl->setScale(0.55f);
