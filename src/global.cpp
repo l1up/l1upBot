@@ -334,19 +334,22 @@ float Global::getTPS() {
   return g.tps >= 240.f ? g.tps : 240.f;
 }
 
-int Global::getCurrentFrame(bool editor) {
-  // double levelTime;
-  PlayLayer* pl = PlayLayer::get();
+GJBaseGameLayer* Global::activeLayer() {
+  if (PlayLayer* pl = PlayLayer::get()) return pl;
 
-  if (!pl) {
-    if (!editor) return 0;
+  auto& g = Global::get();
+  if (!g.editorRun || g.state != state::playing) return nullptr;
 
-    // levelTime = GJBaseGameLayer::get()->m_gameState.m_levelTime;
-  }
+  LevelEditorLayer* editor = LevelEditorLayer::get();
+  return editor && editor->m_playbackMode == PlaybackMode::Playing ? editor : nullptr;
+}
+
+int Global::getCurrentFrame() {
+  GJBaseGameLayer* pl = Global::activeLayer();
+  if (!pl) return 0;
 
   auto& g = Global::get();
   int frame;
-  // levelTime = pl->m_gameState.m_levelTime;
 
   if (!g.macro.xdBotMacro && g.state == state::playing) {
     frame = pl->m_gameState.m_currentProgress;
@@ -407,7 +410,7 @@ void Global::updateSeed(bool isRestart) {
   bool useSeed = ownSeed ? g.macro.seeded : g.seedEnabled;
 
   if (useSeed && g.state != state::none) {
-    PlayLayer* pl = PlayLayer::get();
+    GJBaseGameLayer* pl = Global::activeLayer();
     if (!pl) return;
 
     unsigned long long ull = ownSeed

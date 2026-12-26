@@ -313,8 +313,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     PlayLayer* pl = PlayLayer::get();
 
     if (!pl) {
-      // handlePlaying(Global::getCurrentFrame(true));
-      // log::debug("{}", Global::getCurrentFrame(true));
+      if (Global::activeLayer() == this) return editorStep(dt, isHalfTick, isLastTick);
       return GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
     }
 
@@ -397,6 +396,39 @@ class $modify(BGLHook, GJBaseGameLayer) {
     if (g.state == state::playing)
       handlePlaying(Global::getCurrentFrame());
 
+  }
+
+  // One step of an editor playtest that plays the macro (editor_play.cpp). The
+  // same as in a level, without the parts that restart one.
+  void editorStep(float dt, bool isHalfTick, bool isLastTick) {
+    auto& g = Global::get();
+    Global::updateSeed();
+
+    int frame = Global::getCurrentFrame();
+
+    if (stepTiming()) {
+      if (frame != g.lastStepFrame) {
+        g.lastStepFrame = frame;
+        g.previousFrame = frame;
+
+        if (g.stepLogsLeft > 0) {
+          g.stepLogsLeft--;
+          log::info("  Step {} (editor) levelTime {:.9f} P1 {}", frame, m_gameState.m_levelTime, playerState(m_player1));
+        }
+
+        handlePlaying(frame);
+      }
+
+      return GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+    }
+
+    // Older macros and other bots': inputs go in after the step.
+    bool sameFrame = g.previousFrame == frame && frame != 0 && g.macro.xdBotMacro;
+    GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
+    if (sameFrame || Global::activeLayer() != this) return;
+
+    g.previousFrame = Global::getCurrentFrame();
+    handlePlaying(g.previousFrame);
   }
 
   static bool stepTiming() {
@@ -594,8 +626,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
   // report where playback drifts from the recording instead.
   void applyFixes(int macroFrame) {
     auto& g = Global::get();
-    PlayLayer* pl = PlayLayer::get();
-    if (!pl || g.macro.frameFixes.empty()) return;
+    PlayLayer* pl = PlayLayer::get(); // nullptr in the editor
+    if (g.macro.frameFixes.empty()) return;
 
     bool applyAll = g.frameFixes || g.continuing;
     bool applyInputs = g.inputFixes && !applyAll;
@@ -657,10 +689,11 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
       if (off > 0.5f) {
         g.desyncWarned = true;
-        float percent = pl->getCurrentPercent();
-        log::info("Desync at frame {} ({:.2f}%), off by {:.3f} (P1 off ({:.4f}, {:.4f}), started {:.4f}, {:.4f})",
-          fix.frame, percent, off, diff.x, diff.y, g.startOffset.x, g.startOffset.y);
-        Notification::create(fmt::format("Desynced at {:.1f}% (off by {:.2f})", percent, off), NotificationIcon::Warning, 2.f)->show();
+        // The editor has no percentage; the x position says where to look there.
+        std::string where = pl ? fmt::format("{:.1f}%", pl->getCurrentPercent()) : fmt::format("x {:.0f}", m_player1->getPositionX());
+        log::info("Desync at frame {} ({}), off by {:.3f} (P1 off ({:.4f}, {:.4f}), started {:.4f}, {:.4f})",
+          fix.frame, where, off, diff.x, diff.y, g.startOffset.x, g.startOffset.y);
+        Notification::create(fmt::format("Desynced at {} (off by {:.2f})", where, off), NotificationIcon::Warning, 2.f)->show();
       }
     }
   }
@@ -821,6 +854,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     // Recorded death reached and the level didn't kill us itself: die now.
     if (g.macro.xdBotMacro && g.currentDeath < g.macro.deaths.size() && macroFrame >= g.macro.deaths[g.currentDeath]) {
+      // A playtest is a single attempt, what comes after belongs to the next one.
+      if (!PlayLayer::get()) {
+        m_player1->releaseAllButtons();
+        m_player2->releaseAllButtons();
+        return;
+      }
+
       g.forcingDeath = true;
       if (PlayLayer* pl = PlayLayer::get()) pl->destroyPlayer(m_player1, nullptr);
       g.forcingDeath = false;
@@ -917,7 +957,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
     }
 
     if (g.currentAction == g.macro.inputs.size()) {
-      if (g.stopPlaying) {
+      // In the editor Play stays on, so every playtest plays the macro again.
+      if (g.stopPlaying && PlayLayer::get()) {
         Macro::togglePlaying();
         Macro::resetState(true);
 
@@ -943,13 +984,14 @@ class $modify(BGLHook, GJBaseGameLayer) {
       g.heldButtons[(button - 1) + (player2 ? 0 : 3)] = hold;
     #endif
 
-    bool queueIt = g.state == state::recording && stepTiming() && !g.creatingTrajectory && !g.ignoreRecordAction;
+    bool queueIt = g.state == state::recording && stepTiming() && !g.creatingTrajectory && !g.ignoreRecordAction && PlayLayer::get();
 
     if (!queueIt && g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker) {
       GJBaseGameLayer::handleButton(g.mod->getSavedValue<bool>("p2_input_mirror_inverted") ? !hold : hold, button, !player2);
     }
 
-    if (g.state == state::none)
+    // An editor playtest that doesn't play the macro is the player's own.
+    if (g.state == state::none || !Global::activeLayer())
       return GJBaseGameLayer::handleButton(hold, button, player2);
 
     if (g.state == state::playing) {

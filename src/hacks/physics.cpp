@@ -47,6 +47,17 @@ namespace {
         return pl && static_cast<GJBaseGameLayer*>(pl) == layer;
     }
 
+    // A level, or an editor playtest that plays a macro.
+    bool isActiveLayer(GJBaseGameLayer* layer) {
+        return layer == Global::activeLayer();
+    }
+
+    // Paused, or an editor playtest that ended: no more steps this frame.
+    bool stoppedRunning(GJBaseGameLayer* layer) {
+        if (isPlayLayer(layer)) return static_cast<PlayLayer*>(layer)->m_isPaused;
+        return !isActiveLayer(layer);
+    }
+
     // GD 2.208 has a "Click Between Steps" option: a click that lands in the
     // second half of a step makes the game split that step in two. A macro
     // only stores whole steps, so a recording made with the option on would
@@ -94,9 +105,14 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
     void update(float dt) {
         auto& g = Global::get();
 
-        if (isPlayLayer(this)) pinWholeSteps(this);
+        if (isActiveLayer(this)) pinWholeSteps(this);
+        else if (g.pinnedLayer == this) {
+            // The editor again, in a playtest without a macro.
+            m_clickBetweenSteps = g.savedClickBetween;
+            g.pinnedLayer = nullptr;
+        }
 
-        if (!isPlayLayer(this) || !bypassActive())
+        if (!isActiveLayer(this) || !bypassActive())
             return GJBaseGameLayer::update(dt);
 
         double tick = tickLength();
@@ -146,7 +162,7 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
             GJBaseGameLayer::update(static_cast<float>(tick));
 
             // Paused mid-frame (e.g. Continue finished): don't run past it.
-            if (static_cast<PlayLayer*>(static_cast<GJBaseGameLayer*>(this))->m_isPaused) {
+            if (stoppedRunning(this)) {
                 g.leftOver = 0.0;
                 return;
             }
@@ -165,7 +181,7 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
 
     double getModifiedDelta(float dt) {
         auto& g = Global::get();
-        if (!isPlayLayer(this) || !bypassActive())
+        if (!isActiveLayer(this) || !bypassActive())
             return GJBaseGameLayer::getModifiedDelta(dt);
 
         double tick = tickLength();
@@ -211,7 +227,7 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
         FrameStepper::beginFrame();
 
         // The renderer drives time itself.
-        if (g.renderer.recording || g.renderer.recordingAudio || !PlayLayer::get()) {
+        if (g.renderer.recording || g.renderer.recordingAudio || !Global::activeLayer()) {
             Global::updatePitch(1.f);
             return CCScheduler::update(dt);
         }

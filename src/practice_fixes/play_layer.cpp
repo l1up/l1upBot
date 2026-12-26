@@ -16,7 +16,8 @@ class $modify(GJBaseGameLayer) {
 
   void checkpointActivated(CheckpointGameObject * cp) {
 
-    if (Global::get().state == state::none) 
+    // In the editor there are no practice fixes to look after.
+    if (Global::get().state == state::none || !PlayLayer::get())
       GJBaseGameLayer::checkpointActivated(cp);
     else
       Global::get().cancelCheckpoint = true;
@@ -39,6 +40,7 @@ class $modify(CheckpointObject) {
 
     auto& g = Global::get();
     PlayLayer* pl = PlayLayer::get();
+    if (!pl) return ret;
 
     PlayerData p1Data = PlayerPracticeFixes::saveData(pl->m_player1);
     PlayerData p2Data = PlayerPracticeFixes::saveData(pl->m_player2);

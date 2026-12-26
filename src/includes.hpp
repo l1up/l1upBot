@@ -69,7 +69,11 @@ public:
 
     static void updatePitch(float value);
 
-    static int getCurrentFrame(bool editor = false);
+    static int getCurrentFrame();
+
+    // The layer a macro runs in: the level, or the editor while one of its
+    // playtests plays the macro. nullptr when there is neither.
+    static GJBaseGameLayer* activeLayer();
 
     static void updateKeybinds();
 
@@ -112,6 +116,8 @@ public:
     bool realTime = true;
     bool recordDeaths = false;
     bool stopPlaying = false;
+    // The editor playtest that is running was started to play the macro.
+    bool editorRun = false;
     float tps = 240.f;
     float speed = 1.f;
     float currentPitch = 1.f;

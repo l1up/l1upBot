@@ -242,6 +242,12 @@ void RecordLayer::togglePlaying(CCObject*) {
         recording->toggle(false);
 
     g.state = g.state == state::playing ? state::none : state::playing;
+    g.editorRun = false;
+
+    // A playtest that is already going can't pick up a macro halfway.
+    LevelEditorLayer* editor = PlayLayer::get() ? nullptr : LevelEditorLayer::get();
+    if (g.state == state::playing && editor && editor->m_playbackMode != PlaybackMode::Not)
+        Notification::create("Start a new playtest to play the macro", NotificationIcon::Info)->show();
 
     if (g.state == state::playing) {
         g.currentAction = 0;
@@ -723,16 +729,11 @@ bool RecordLayer::setup() {
     menu->addChild(btn);
 
     {
-        CCSprite* emptyBtn = CCSprite::createWithSpriteFrameName("GJ_plainBtn_001.png");
-        emptyBtn->setScale(0.42f);
+        ButtonSprite* autosavesSprite = ButtonSprite::create("Autosaves");
+        autosavesSprite->setScale(0.35f);
 
-        CCSprite* folderIcon = CCSprite::createWithSpriteFrameName("folderIcon_001.png");
-        folderIcon->setPosition(emptyBtn->getContentSize() / 2);
-        folderIcon->setScale(0.7f);
-        emptyBtn->addChild(folderIcon);
-
-        CCMenuItemSpriteExtra* autosavesBtn = CCMenuItemSpriteExtra::create(emptyBtn, this, menu_selector(RecordLayer::onAutosaves));
-        autosavesBtn->setPosition(ccp(-37, 104));
+        CCMenuItemSpriteExtra* autosavesBtn = CCMenuItemSpriteExtra::create(autosavesSprite, this, menu_selector(RecordLayer::onAutosaves));
+        autosavesBtn->setPosition(ccp(-118, 88));
         autosavesBtn->setID("autosaves-button"_spr);
         menu->addChild(autosavesBtn);
     }

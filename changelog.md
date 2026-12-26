@@ -1,3 +1,7 @@
+# 2.4.0
+* Added Frame Stepper
+* Added editor macro play
+
 # 2.3.0
 * Show Trajectory: now follows pads, orbs (hold line only) and game-mode portals
 * Show Trajectory: Player 1 / Player 2 can be turned on or off separately, and so can pads, orbs and portals

@@ -43,7 +43,7 @@ void Macro::recordFrameFix(int frame, PlayerObject* p1, PlayerObject* p2) {
 }
 
 bool Macro::flipControls() {
-    PlayLayer* pl = PlayLayer::get();
+    GJBaseGameLayer* pl = Global::activeLayer();
     if (!pl) return GameManager::get()->getGameVariable("0010");
 
     return pl->m_levelSettings->m_platformerMode ? false : GameManager::get()->getGameVariable("0010");
