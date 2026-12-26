@@ -40,7 +40,11 @@ jobs:
           bindings: geode-sdk/bindings
           build-config: ${{ matrix.config.build-type || 'Release' }}
           export-pdb: true
-          bindings-ref: main
+          # Pinned, like the 2.2081 build: "main" follows the newest Geode, and a change there on
+          # Dec 25 2026 (f305e225) no longer compiles with v6.1.0. This is the last commit before
+          # it. When moving to a newer Geode, update "sdk" and this together.
+          bindings-ref: 3cb8b7f7e1a699f6862bf1b2a4f7c0dfd66188aa
+          configure-args: -DSKIP_BUILDING_CODEGEN=OFF
           combine: true
           target: ${{ matrix.config.target }}
 
