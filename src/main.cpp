@@ -1,5 +1,6 @@
 #include <climits>
 #include "includes.hpp"
+#include "hacks/frame_stepper.hpp"
 
 #include "ui/record_layer.hpp"
 #include "ui/game_ui.hpp"
@@ -207,6 +208,8 @@ class $modify(PlayLayer) {
       if (g.macro.inputs.size() > g.continueInputs) g.macro.inputs.resize(g.continueInputs);
       if (g.macro.frameFixes.size() > g.continueFrameFixes) g.macro.frameFixes.resize(g.continueFrameFixes);
       if (g.macro.deaths.size() > g.continueDeaths) g.macro.deaths.resize(g.continueDeaths);
+      if (g.macro.holdStates.size() > g.continueHoldStates)
+        g.macro.holdStates.erase(g.macro.holdStates.begin() + g.continueHoldStates, g.macro.holdStates.end());
 
       g.continueSession = false;
       g.state = state::playing;
@@ -252,6 +255,8 @@ class $modify(PlayLayer) {
       g.macro.inputs.clear();
       g.macro.frameFixes.clear();
       g.macro.deaths.clear();
+      g.macro.holdStates.clear();
+      g.macro.hasHoldStates = true;
       g.checkpoints.clear();
       g.respawnLogsLeft = 20;
       g.macro.progressFrames = true;
@@ -446,11 +451,26 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     bool recordIt = !g.ignoreRecordAction && !m_player1->m_isDead;
 
+    // Shows how many steps a click takes to move the player: always while stepping,
+    // and for a few wave clicks at normal speed to compare with.
+    static int waveLogs = 12;
+    bool logClick = button == 1 && (FrameStepper::active() || (m_player1->m_isDart && waveLogs > 0));
+    if (logClick) {
+      if (!FrameStepper::active()) waveLogs--;
+      log::info("  {} in step {} ({}, {}), before: P1 {}", hold ? "Press" : "Release", frame,
+        FrameStepper::active() ? "stepping" : "normal speed", m_player1->m_isDart ? "wave" : "not wave", playerState(m_player1));
+    }
+
     g.applyingLive = true;
     if (g.p2mirror && m_gameState.m_isDualMode && !g.autoclicker)
       GJBaseGameLayer::handleButton(inverted ? !hold : hold, button, !player2);
     GJBaseGameLayer::handleButton(hold, button, player2);
     g.applyingLive = false;
+
+    if (logClick) {
+      log::info("  Right after: P1 {}", playerState(m_player1));
+      g.stepLogsLeft = std::max(g.stepLogsLeft, 3);
+    }
 
     if (!m_levelSettings->m_twoPlayerMode)
       player2 = false;
@@ -462,8 +482,46 @@ class $modify(BGLHook, GJBaseGameLayer) {
     }
   }
 
+  // While the macro holds the jump button: saves when the game stops counting it
+  // as held, or when its click is used up (see Macro::HoldState).
+  void recordHoldStates(int frame) {
+    auto& g = Global::get();
+    if (!g.macro.hasHoldStates) return;
+
+    int macroFrame = frame + g.deathOffset;
+    bool twoPlayers = m_levelSettings->m_twoPlayerMode;
+    bool flip = Macro::flipControls();
+
+    for (int p = 0; p < (twoPlayers ? 2 : 1); p++) {
+      PlayerObject* player = p == 0 ? m_player1 : m_player2;
+
+      for (auto it = g.macro.inputs.rbegin(); it != g.macro.inputs.rend(); ++it) {
+        if (it->button != 1) continue;
+        // In two-player levels the live flag means player 1; the macro has it flipped
+        // when the controls are.
+        if (twoPlayers && (flip ? !it->player2 : it->player2) != (p == 0)) continue;
+        if (!it->down) break;
+
+        // One button drives both icons in a one-player dual: it counts while it does
+        // for either of them.
+        bool both = !twoPlayers && m_gameState.m_isDualMode;
+        bool counts = player->m_jumpBuffered || (both && m_player2->m_jumpBuffered);
+        bool fresh = player->m_stateRingJump || (both && m_player2->m_stateRingJump);
+
+        auto last = g.macro.holdStateAt(macroFrame, static_cast<int>(it->frame), it->player2, !twoPlayers);
+        if (last.counts && !counts)
+          log::info("Frame {}: the level cancelled the held jump button (pressed at frame {})", macroFrame, it->frame);
+        if (last.counts != counts || last.fresh != fresh)
+          g.macro.holdStates.push_back({ macroFrame, it->player2, counts, fresh });
+        break;
+      }
+    }
+  }
+
   void stepRecording(int frame) {
     auto& g = Global::get();
+
+    recordHoldStates(frame);
 
     runDelayedInputs(frame);
 
@@ -870,8 +928,20 @@ class $modify(BGLHook, GJBaseGameLayer) {
       bool flag = Macro::flipControls() ? !hold.player2 : hold.player2;
       bool done = false;
 
+      // From the recording; for older macros this is always "counts, fresh".
+      auto recorded = g.macro.holdStateAt(macroFrame, hold.pressed, hold.player2, !twoPlayers);
+      auto after = g.macro.holdStateAt(macroFrame + 1, hold.pressed, hold.player2, !twoPlayers);
+
+      // Cancelled during this very step. If its click was used in the same step it
+      // set something off first (an orb that claims the touch), so it's needed.
+      bool cancelledNow = recorded.counts && !after.counts && !(recorded.fresh && !after.fresh);
+
       if (macroFrame >= hold.released) {
         log::info("  Held button {} was released at frame {} without doing anything, not pressed", hold.button, hold.released);
+        done = true;
+      }
+      else if (!recorded.counts || cancelledNow) {
+        log::info("  Held button {} was cancelled by the level at frame {}, not pressed", hold.button, cancelledNow ? after.frame : recorded.frame);
         done = true;
       }
       else {
@@ -891,7 +961,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
           // Not inside an orb, there the click goes to the orb.
           bool clicks = player->m_isBall || player->m_isBird || player->m_isSpider || player->m_isSwing;
           bool inOrb = player->m_touchingRings && player->m_touchingRings->count() > 0;
-          bool undo = clicks && !inOrb;
+          bool undo = clicks && (!inOrb || !recorded.fresh);
 
           auto position = player->getPosition();
           auto absolute = player->m_position;
@@ -899,7 +969,15 @@ class $modify(BGLHook, GJBaseGameLayer) {
           bool upsideDown = player->m_isUpsideDown;
           bool onGround = player->m_isOnGround;
 
+          // The recorded click was used up before this point: it can't set off another
+          // orb, so the press mustn't see the ones the player is touching.
+          auto* rings = player->m_touchingRings;
+          Ref<CCArray> noRings = CCArray::create();
+          if (!recorded.fresh && rings) player->m_touchingRings = noRings;
+
           GJBaseGameLayer::handleButton(true, hold.button, flag);
+
+          player->m_touchingRings = rings;
 
           if (undo) {
             if (player->m_isUpsideDown != upsideDown) player->flipGravity(upsideDown, true);
@@ -908,6 +986,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
             player->m_yVelocity = yVelocity;
             player->m_isOnGround = onGround;
           }
+
+          if (!recorded.fresh) player->m_stateRingJump = false;
 
           g.safeMode = true;
           done = true;
@@ -1031,6 +1111,11 @@ class $modify(BGLHook, GJBaseGameLayer) {
         // have no click to waste, and without recorded speeds there's no telling.
         if (h.button == 1 && stepTiming() && !g.macro.frameFixes.empty() && g.macro.frameFixes.front().p1.hasVel) {
           g.resumedHolds.push_back({ h.button, h.player2, h.frame, released });
+          continue;
+        }
+
+        if (h.button == 1 && !g.macro.holdStateAt(macroFrame, h.frame, h.player2, !twoPlayers).counts) {
+          log::info("  It was cancelled by the level before this point, not pressed");
           continue;
         }
 

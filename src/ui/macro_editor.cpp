@@ -877,6 +877,8 @@ void MacroEditLayer::onSave(CCObject*) {
 
             auto& g = Global::get();
             g.macro.frameFixes.clear();
+            g.macro.holdStates.clear();
+            g.macro.hasHoldStates = false;
             g.macro.inputs = this->inputs;
 
             this->saved = true;

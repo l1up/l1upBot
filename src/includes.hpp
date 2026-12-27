@@ -181,6 +181,7 @@ public:
     size_t continueInputs = 0;
     size_t continueFrameFixes = 0;
     size_t continueDeaths = 0;
+    size_t continueHoldStates = 0;
     float continueSpeed = 10.f;
 
     // Step-based recording: live clicks wait here and are applied (and

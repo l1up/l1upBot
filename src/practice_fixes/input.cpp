@@ -43,6 +43,11 @@ void InputPracticeFixes::eraseActions(int frame) {
         	inputs.pop_back();
 	}
 
+	auto& holdStates = g.macro.holdStates;
+
+	while (!holdStates.empty() && holdStates.back().frame >= frame)
+		holdStates.pop_back();
+
 	auto& frameFixes = g.macro.frameFixes;
 
 	if (frameFixes.empty()) return;

@@ -408,6 +408,7 @@ void Macro::finishContinue(PlayLayer* pl) {
     g.continueInputs = g.macro.inputs.size();
     g.continueFrameFixes = g.macro.frameFixes.size();
     g.continueDeaths = g.macro.deaths.size();
+    g.continueHoldStates = g.macro.holdStates.size();
 
     if (g.layer) {
         static_cast<RecordLayer*>(g.layer)->playing->toggle(false);

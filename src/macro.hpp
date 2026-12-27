@@ -4,6 +4,8 @@
 #include "gdr/gdr.hpp"
 #include "utils/utils.hpp"
 
+#include <algorithm>
+
 using namespace geode::prelude;
 
 #define DIF(a, b) (std::fabs((a) - (b)) > 0.001f)
@@ -54,12 +56,53 @@ public:
     // more from a start position). Playback lines the player up with it.
     double startPhase = 0.0;
 
+    // What the game makes of a jump button that is held down. The game can stop
+    // counting it while it's still down (an S block ending a dash, an orb that
+    // claims the touch), and a click can be used up. An entry is the state at the
+    // start of that frame's step, saved when it changes; a press starts as fresh
+    // and counting. Saved as "l1upHolds", which other bots ignore.
+    struct HoldState {
+        int frame;
+        bool player2;  // same meaning as in the inputs
+        bool counts;   // the game still takes the button as held
+        bool fresh;    // the click can still set off an orb
+    };
+    std::vector<HoldState> holdStates;
+    bool hasHoldStates = false; // recorded with them, even if there are none
+
+    // The state of a hold that was pressed at frame `pressed`, at frame `frame`.
+    HoldState holdStateAt(int frame, int pressed, bool player2, bool anyPlayer) const {
+        HoldState state { pressed, player2, true, true };
+        auto it = std::upper_bound(holdStates.begin(), holdStates.end(), frame,
+            [](int f, HoldState const& s) { return f < s.frame; });
+
+        while (it != holdStates.begin()) {
+            --it;
+            if (it->frame <= pressed) break;
+            if (anyPlayer || it->player2 == player2) return *it;
+        }
+        return state;
+    }
+
     void parseExtension(nlohmann::json::object_t obj) override {
         deaths.clear();
         progressFrames = false;
         seeded = false;
         seedValue = 0;
         startPhase = 0.0;
+        holdStates.clear();
+        hasHoldStates = false;
+        if (auto h = obj.find("l1upHolds"); h != obj.end() && h->second.is_array()) {
+            hasHoldStates = true;
+            for (auto const& value : h->second) {
+                if (!value.is_number_integer()) continue;
+                long long v = value.get<long long>();
+                if (v < 0) continue;
+                holdStates.push_back({ static_cast<int>(v / 8), (v & 4) != 0, (v & 1) != 0, (v & 2) != 0 });
+            }
+            std::stable_sort(holdStates.begin(), holdStates.end(),
+                [](HoldState const& a, HoldState const& b) { return a.frame < b.frame; });
+        }
         if (auto sp = obj.find("start_phase"); sp != obj.end() && sp->second.is_number())
             startPhase = std::clamp(sp->second.get<double>(), 0.0, 1.0);
         if (auto t = obj.find("timing"); t != obj.end() && t->second.is_number_integer())
@@ -84,6 +127,14 @@ public:
         if (progressFrames) obj["timing"] = 2;
         if (seeded) obj["seed_value"] = seedValue;
         if (startPhase > 0.0) obj["start_phase"] = startPhase;
+        if (hasHoldStates) {
+            // One number each: the frame, and three bits.
+            std::vector<long long> values;
+            values.reserve(holdStates.size());
+            for (auto const& s : holdStates)
+                values.push_back(static_cast<long long>(s.frame) * 8 + (s.player2 ? 4 : 0) + (s.fresh ? 2 : 0) + (s.counts ? 1 : 0));
+            obj["l1upHolds"] = values;
+        }
         return obj;
     }
 
