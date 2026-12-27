@@ -190,6 +190,9 @@ public:
     struct PendingInput { bool hold; int button; bool player2; };
     std::vector<PendingInput> pendingInputs;
     int lastStepFrame = -1;
+    // Between stepRecording and the player moving in that step. The game hands its
+    // queued clicks over in here; they still belong to this step.
+    bool stepOpen = false;
     // Steps still to log after a reset while a macro is active (see logAttemptStart).
     int stepLogsLeft = 0;
     int attemptLogsLeft = 0;

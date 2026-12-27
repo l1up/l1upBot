@@ -1544,6 +1544,9 @@ class $modify(GJBaseGameLayer) {
 class $modify(PlayerObject) {
 
     void update(float dt) {
+        // The player moves now: later clicks belong to the next step.
+        if (!t.creatingTrajectory) Global::get().stepOpen = false;
+
         PlayerObject::update(dt);
 
         if (t.creatingTrajectory) return;

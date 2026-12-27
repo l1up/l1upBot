@@ -553,6 +553,8 @@ class $modify(BGLHook, GJBaseGameLayer) {
       g.syncHeldNext = false;
       syncHeldButtons(frame);
     }
+
+    g.stepOpen = true;
   }
 
   // After a practice respawn the game decides which buttons count as held, and
@@ -1220,9 +1222,21 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     if (g.state != state::recording) return GJBaseGameLayer::handleButton(hold, button, player2);
 
+    // The game hands over its queued clicks after stepRecording, but before the
+    // player moves: they count for this step, like they do without the bot.
+    if (queueIt && g.stepOpen && g.lastStepFrame != -1) {
+      int step = g.lastStepFrame;
+      if (g.macro.frameFixes.empty() || g.macro.frameFixes.back().frame != step + g.deathOffset)
+        g.macro.recordFrameFix(step, m_player1, m_player2);
+      applyLiveInput({ hold, button, player2 }, step);
+      return;
+    }
+
     // Step timing: don't touch the player now; apply and record it at the
     // start of the next step (stepRecording), like playback does.
     if (queueIt) {
+      if (button == 1 && FrameStepper::active())
+        log::info("  {} came in outside of a step, waiting for the one after {}", hold ? "Press" : "Release", g.lastStepFrame);
       g.pendingInputs.push_back({ hold, button, player2 });
       return;
     }

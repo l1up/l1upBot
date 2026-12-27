@@ -105,6 +105,9 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
     void update(float dt) {
         auto& g = Global::get();
 
+        // Clicks made between updates never belong to a step that has run.
+        struct CloseStep { ~CloseStep() { Global::get().stepOpen = false; } } closeStep;
+
         if (isActiveLayer(this)) pinWholeSteps(this);
         else if (g.pinnedLayer == this) {
             // The editor again, in a playtest without a macro.
