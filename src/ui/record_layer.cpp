@@ -9,6 +9,7 @@
 #include "../hacks/coin_finder.hpp"
 #include "../hacks/show_trajectory.hpp"
 #include "../hacks/frame_stepper.hpp"
+#include "../utils/update_checker.hpp"
 
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/utils/web.hpp>
@@ -569,13 +570,15 @@ bool RecordLayer::setup() {
     CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
     CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
 
-    CCLabelBMFont* versionLabel = CCLabelBMFont::create((l1upBotName + " " + Mod::get()->getVersion().toVString()).c_str(), "chatFont.fnt");
+    versionLabel = CCLabelBMFont::create((l1upBotName + " " + Mod::get()->getVersion().toVString()).c_str(), "chatFont.fnt");
     versionLabel->setOpacity(63);
     versionLabel->setPosition(ccp(-217, -125));
     versionLabel->setAnchorPoint({ 0, 0.5 });
     versionLabel->setScale(0.4f);
     versionLabel->setSkewX(4);
     menu->addChild(versionLabel);
+
+    updateVersionStatus();
 
 #ifdef GEODE_IS_WINDOWS
 
@@ -1226,6 +1229,55 @@ void RecordLayer::goToSettingsPage(int page) {
     updateTPS();
 
     Mod::get()->setSavedValue("current_page", page);
+}
+
+void RecordLayer::onUpdate(CCObject*) {
+    UpdateChecker::openLatestRelease();
+}
+
+// Next to the version: a link when GitHub has a newer release, or a note when this
+// build is newer than the latest one.
+void RecordLayer::updateVersionStatus() {
+    if (!menu || !versionLabel) return;
+
+    if (versionStatus) {
+        versionStatus->removeFromParentAndCleanup(true);
+        versionStatus = nullptr;
+    }
+
+    auto status = UpdateChecker::status();
+    bool outdated = status == UpdateChecker::Status::Outdated;
+    if (!outdated && status != UpdateChecker::Status::Developer) return;
+
+    CCLabelBMFont* lbl = CCLabelBMFont::create(outdated ? "Update available!" : "Developer build", "chatFont.fnt");
+    lbl->setScale(versionLabel->getScale());
+    lbl->setSkewX(versionLabel->getSkewX());
+
+    float width = lbl->getScaledContentSize().width;
+    float x = versionLabel->getPositionX() + versionLabel->getScaledContentSize().width + 6.f + width / 2.f;
+
+    if (outdated) {
+        lbl->setColor({ 80, 165, 255 });
+
+        // The text is tiny; the area around it can be pressed too.
+        CCNode* area = CCNode::create();
+        area->setContentSize({ width + 8.f, 16.f });
+        area->setAnchorPoint({ 0.5f, 0.5f });
+        lbl->setPosition(area->getContentSize() / 2.f);
+        area->addChild(lbl);
+
+        CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(area, this, menu_selector(RecordLayer::onUpdate));
+        btn->setID("update-button"_spr);
+        versionStatus = btn;
+    }
+    else {
+        lbl->setOpacity(versionLabel->getOpacity());
+        lbl->setID("developer-build-label"_spr);
+        versionStatus = lbl;
+    }
+
+    versionStatus->setPosition({ x, versionLabel->getPositionY() });
+    menu->addChild(versionStatus);
 }
 
 void RecordLayer::onDiscord(CCObject*) {

@@ -44,6 +44,8 @@ public:
 	CCLabelBMFont* tpsLabel = nullptr;
 	CCLabelBMFont* fpsLabel = nullptr;
 	CCLabelBMFont* warningLabel = nullptr;
+	CCLabelBMFont* versionLabel = nullptr;
+	CCNode* versionStatus = nullptr;
 
 	CCSprite* warningSprite = nullptr;
 
@@ -138,6 +140,10 @@ public:
 	void toggleFPS(bool on);
 
 	void onDiscord(CCObject*);
+
+	void onUpdate(CCObject*);
+
+	void updateVersionStatus();
 
 	void updateTPS(bool refreshInput = true);
 
