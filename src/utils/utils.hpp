@@ -18,8 +18,16 @@ public:
     static std::string getTexture();
 
     // The mod's menu button (resources/menu-button.png), sized to match the
-    // vanilla GJ_playBtn2_001.png at the given scale.
+    // vanilla GJ_playBtn2_001.png at the given scale. Shows menu-button-cheat.png
+    // for as long as a cheat option is on.
     static cocos2d::CCSprite* createMenuButtonSprite(float vanillaScale);
+
+    // Options that count as cheats, by their saved value (list in utils.cpp).
+    static bool isCheatOption(std::string const& id);
+    static bool anyCheatEnabled();
+
+    // resources/cheat-icon.png, only visible while that option is on.
+    static cocos2d::CCSprite* createCheatIcon(std::string const& id, float size);
 
     static std::string getSimplifiedString(std::string str);
 

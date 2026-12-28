@@ -220,9 +220,11 @@ namespace {
         s.label->setVisible(!rendering && s.active && FrameStepper::showLabel());
         if (!s.label->isVisible()) return;
 
+        // The last frame that ran, with and without a macro. getCurrentFrame is the
+        // one that comes next.
         int frame = g.state == state::none
             ? static_cast<int>(std::nearbyint(levelTime(pl) * 240.0))
-            : Global::getCurrentFrame();
+            : std::max(Global::getCurrentFrame() - 1, 0);
 
         if (frame == s.labelFrame) return;
         s.labelFrame = frame;

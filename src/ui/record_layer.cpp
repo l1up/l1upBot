@@ -1125,6 +1125,16 @@ void RecordLayer::loadSetting(RecordSetting sett, float yPos) {
 
     setToggleMember(toggle, sett.id);
 
+    // Left of the checkbox, shown while the option is on.
+    if (Utils::isCheatOption(sett.id)) {
+        if (CCSprite* icon = Utils::createCheatIcon(sett.id, 11.f)) {
+            icon->setPosition(ccp(157, yPos));
+
+            nodes.push_back(static_cast<CCNode*>(icon));
+            menu->addChild(icon);
+        }
+    }
+
     if (sett.input == InputType::None) return;
 
     if (sett.input == InputType::Settings) {

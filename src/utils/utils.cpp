@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <ctime>
 #include "utils.hpp"
 
@@ -241,16 +242,111 @@ void Utils::setBackgroundColor(cocos2d::CCRGBAProtocol* bg) {
 
 	bg->setColor(color);
 }
+
+namespace {
+
+    const std::vector<std::string> cheatOptions {
+        "macro_noclip_playback",
+        "macro_show_trajectory",
+        "macro_layout_mode",
+        "macro_coin_finder",
+        "autoclicker_enabled",
+        "macro_frame_stepper"
+    };
+
+    // Both sprites look at the saved options when they are drawn, so they are right
+    // no matter what switched an option: the menu, a keybind or an on-screen button.
+    class MenuButtonSprite : public cocos2d::CCSprite {
+        geode::Ref<cocos2d::CCSprite> m_normal;
+        geode::Ref<cocos2d::CCSprite> m_cheat;
+        float m_width = 0.f;
+        bool m_showsCheat = false;
+
+        void show(bool cheat) {
+            m_showsCheat = cheat;
+            cocos2d::CCSprite* from = cheat ? m_cheat : m_normal;
+            this->setTexture(from->getTexture());
+            this->setTextureRect(from->getTextureRect(), from->isTextureRectRotated(), from->getContentSize());
+            this->setScale(m_width / from->getContentSize().width);
+        }
+
+    public:
+        static MenuButtonSprite* create(cocos2d::CCSprite* normal, cocos2d::CCSprite* cheat, float width) {
+            auto* ret = new MenuButtonSprite();
+            if (ret->initWithTexture(normal->getTexture())) {
+                ret->autorelease();
+                ret->m_normal = normal;
+                ret->m_cheat = cheat;
+                ret->m_width = width;
+                ret->show(Utils::anyCheatEnabled());
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+        void visit() override {
+            bool cheat = Utils::anyCheatEnabled();
+            if (cheat != m_showsCheat) show(cheat);
+            CCSprite::visit();
+        }
+    };
+
+    class CheatIcon : public cocos2d::CCSprite {
+        std::string m_option;
+
+    public:
+        static CheatIcon* create(cocos2d::CCSprite* image, std::string const& option) {
+            auto* ret = new CheatIcon();
+            if (ret->initWithTexture(image->getTexture())) {
+                ret->autorelease();
+                ret->m_option = option;
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+        void visit() override {
+            if (Mod::get()->getSavedValue<bool>(m_option)) CCSprite::visit();
+        }
+    };
+
+    bool usable(cocos2d::CCSprite* sprite) {
+        return sprite && sprite->getContentSize().width > 0.f && sprite->getContentSize().height > 0.f;
+    }
+
+}
+
+bool Utils::isCheatOption(std::string const& id) {
+    return std::find(cheatOptions.begin(), cheatOptions.end(), id) != cheatOptions.end();
+}
+
+bool Utils::anyCheatEnabled() {
+    return std::any_of(cheatOptions.begin(), cheatOptions.end(), [](std::string const& id) {
+        return Mod::get()->getSavedValue<bool>(id);
+    });
+}
+
+cocos2d::CCSprite* Utils::createCheatIcon(std::string const& id, float size) {
+    cocos2d::CCSprite* image = cocos2d::CCSprite::create("cheat-icon.png"_spr);
+    if (!usable(image)) return nullptr;
+
+    auto* icon = CheatIcon::create(image, id);
+    if (icon) icon->setScale(size / std::max(image->getContentSize().width, image->getContentSize().height));
+    return icon;
+}
+
 cocos2d::CCSprite* Utils::createMenuButtonSprite(float vanillaScale) {
     cocos2d::CCSprite* vanilla = cocos2d::CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
-    cocos2d::CCSprite* sprite = cocos2d::CCSprite::create("menu-button.png"_spr);
+    cocos2d::CCSprite* normal = cocos2d::CCSprite::create("menu-button.png"_spr);
+    cocos2d::CCSprite* cheat = cocos2d::CCSprite::create("menu-button-cheat.png"_spr);
 
-    if (!sprite || sprite->getContentSize().width <= 0.f) {
+    if (!usable(normal)) {
         if (vanilla) vanilla->setScale(vanillaScale);
         return vanilla;
     }
 
     float targetWidth = vanilla ? vanilla->getContentSize().width * vanillaScale : 40.f * vanillaScale;
-    sprite->setScale(targetWidth / sprite->getContentSize().width);
-    return sprite;
+    return MenuButtonSprite::create(normal, usable(cheat) ? cheat : normal, targetWidth);
 }
