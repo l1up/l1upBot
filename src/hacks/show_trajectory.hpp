@@ -79,9 +79,58 @@ public:
 
     static CCDrawNode* createNode();
 
-    // `data` is the real player's state, saved once per frame and reused by
-    // every line of that player.
-    static void createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, const PlayerData& data, bool hold, bool inverted = false);
+    // What a line does with the button.
+    enum class Press {
+        Hold,
+        Release,
+        Keep // whatever the real player is doing (the partner in a two-player level)
+    };
+
+    // The player as it was before a click. An orb takes the click away from the
+    // gamemode, so whatever the gamemode did with it is undone.
+    struct BeforeClick {
+        cocos2d::CCRect rect;
+        cocos2d::CCPoint position;
+        cocos2d::CCPoint absolute; // the player's own m_position
+        double yVelocity = 0.0;
+        bool upsideDown = false;
+        bool onGround = false;
+    };
+
+    // One simulated player.
+    struct Line {
+        PlayerObject* fake = nullptr;
+        PlayerObject* real = nullptr;
+        const PlayerData* data = nullptr; // the real player's state, saved once per frame
+        Press press = Press::Release;
+        bool draw = true;
+
+        bool cancelled = false; // died, or left the simulation
+        bool orbFired = false;  // already clicked its one orb
+        bool seeding = false;
+        bool dashing = false;   // the real player is in a dash
+        RingObject* startOrb = nullptr;
+        BeforeClick beforeClick;
+
+        // Objects the fake player overlapped on the previous / current physics
+        // sub-step, so a pad or portal fires once per touch, not every tick.
+        std::unordered_set<GameObject*> contactPrev;
+        std::unordered_set<GameObject*> contactNow;
+    };
+
+    // Simulates the line, or in a dual both icons side by side: the game links
+    // their gravity, so one can't be predicted without the other.
+    static void simulate(PlayLayer* pl, Line* first, Line* second, bool inverted);
+
+    // The other icon of a simulated dual, or nullptr.
+    static PlayerObject* partnerOf(PlayerObject* fake);
+
+    static BeforeClick snapshot(PlayerObject* player);
+    static void restoreSnapshot(PlayerObject* player, BeforeClick const& old);
+
+    // Nothing the simulation does may reach the real players. Puts them back
+    // (and logs it) if something did.
+    static void checkReal(PlayerObject* real, const PlayerData& data, int number);
 
     static void loadSettings();
 
@@ -156,7 +205,6 @@ public:
     PlayerObject* fakePlayer2 = nullptr;
 
     bool creatingTrajectory = false;
-    bool cancelTrajectory = false;
     bool miniScale = false;
 
     float deathRotation = 0.f;
@@ -211,24 +259,19 @@ public:
     std::vector<geode::Ref<cocos2d::CCNode>> swallowed;
     int mutedCount = 0;
 
-    // State of the line being simulated right now.
-    PlayerObject* lineReal = nullptr;
-    bool holdLine = false;
-    bool firingSpecial = false; // the simulation itself is activating a pad / orb
-    bool seeding = false;
-    // The player as it was before the line's click. An orb takes the click away
-    // from the gamemode, so whatever the gamemode did with it is undone.
-    struct BeforeClick {
-        cocos2d::CCRect rect;
-        cocos2d::CCPoint position;
-        cocos2d::CCPoint absolute; // the player's own m_position
-        double yVelocity = 0.0;
-        bool upsideDown = false;
-        bool onGround = false;
-    };
-    BeforeClick beforeClick;
+    // The line whose player is being simulated right now, and the dual's pair.
+    Line idle; // stands in when nothing is simulated
+    Line* line = &idle;
+    Line* pair[2] = { nullptr, nullptr };
 
-    bool orbFired = false; // this line already clicked its one orb
+    bool firingSpecial = false; // the simulation itself is activating a pad / orb
+
+    // Gravity link of a dual (see LinkScope in the .cpp).
+    PlayerObject* linkTarget = nullptr;
+    bool linkMuted = false; // setting up: a flip is only a correction
+    int linkDepth = 0;
+    int leakLogsLeft = 10;
+
     // Orbs the real players used in this attempt (unique ID, is player 2). The
     // game's own marks can outlive a restart: its "used rings" list, for one,
     // is only emptied by the next press.
@@ -236,11 +279,6 @@ public:
 
     RingObject* firedRing = nullptr; // the copy a simulated ringJump worked on
     bool probing = false; // only looking for orbs, nothing is simulated
-
-    // Objects the fake player overlapped on the previous / current physics
-    // sub-step, so a pad or portal fires once per touch, not every tick.
-    std::unordered_set<GameObject*> contactPrev;
-    std::unordered_set<GameObject*> contactNow;
 
     // Reused buffers for the collision hook (it runs thousands of times per frame).
     std::vector<GameObject*> scratchDisabled;

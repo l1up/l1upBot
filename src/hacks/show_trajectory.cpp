@@ -193,6 +193,71 @@ namespace {
         }
     }
 
+    bool isRealPlayer(PlayerObject* player) {
+        auto* pl = PlayLayer::get();
+        return pl && player && (player == pl->m_player1 || player == pl->m_player2);
+    }
+
+    // In a dual, a flip of one icon can flip the other one. The game asks for
+    // "the other player", which for anyone but player 1 is player 1: a simulated
+    // icon would flip the real one. While a simulated icon flips, the flip meant
+    // for the real player 1 goes to that icon's own partner instead (see the
+    // flipGravity hooks), and the game sees the partner's mode and gravity when
+    // it decides whether the two are linked.
+    struct LinkScope {
+        PlayerObject* before = nullptr;
+        PlayerObject* shown = nullptr;
+        bool upsideDown = false, ship = false, bird = false, ball = false, dart = false,
+            robot = false, spider = false, swing = false;
+
+        explicit LinkScope(PlayerObject* fake) {
+            before = t.linkTarget;
+            t.linkTarget = t.linkMuted ? nullptr : ShowTrajectory::partnerOf(fake);
+            t.linkDepth++;
+
+            auto* pl = PlayLayer::get();
+            if (!pl || !pl->m_player1 || !t.linkTarget) return;
+
+            shown = pl->m_player1;
+            upsideDown = shown->m_isUpsideDown;
+            ship = shown->m_isShip;
+            bird = shown->m_isBird;
+            ball = shown->m_isBall;
+            dart = shown->m_isDart;
+            robot = shown->m_isRobot;
+            spider = shown->m_isSpider;
+            swing = shown->m_isSwing;
+
+            auto* as = t.linkTarget;
+            shown->m_isUpsideDown = as->m_isUpsideDown;
+            shown->m_isShip = as->m_isShip;
+            shown->m_isBird = as->m_isBird;
+            shown->m_isBall = as->m_isBall;
+            shown->m_isDart = as->m_isDart;
+            shown->m_isRobot = as->m_isRobot;
+            shown->m_isSpider = as->m_isSpider;
+            shown->m_isSwing = as->m_isSwing;
+        }
+
+        ~LinkScope() {
+            if (shown) {
+                shown->m_isUpsideDown = upsideDown;
+                shown->m_isShip = ship;
+                shown->m_isBird = bird;
+                shown->m_isBall = ball;
+                shown->m_isDart = dart;
+                shown->m_isRobot = robot;
+                shown->m_isSpider = spider;
+                shown->m_isSwing = swing;
+            }
+            t.linkTarget = before;
+            t.linkDepth--;
+        }
+
+        LinkScope(LinkScope const&) = delete;
+        LinkScope& operator=(LinkScope const&) = delete;
+    };
+
     // Records that a real player is at this orb. true: it already was a moment
     // ago, so this is the same visit. A restart turns the time back, which
     // starts a new one.
@@ -249,16 +314,19 @@ namespace {
 
         t.fakePlayer1 = nullptr;
         t.fakePlayer2 = nullptr;
-        t.cancelTrajectory = false;
+        t.idle = {};
+        t.line = &t.idle;
+        t.pair[0] = nullptr;
+        t.pair[1] = nullptr;
+        t.linkTarget = nullptr;
+        t.linkMuted = false;
+        t.linkDepth = 0;
+        t.leakLogsLeft = 10;
         t.creatingTrajectory = false;
         t.firingSpecial = false;
-        t.seeding = false;
-        t.orbFired = false;
         t.firedRing = nullptr;
         t.usedOrbs.clear();
         t.probing = false;
-        t.contactPrev.clear();
-        t.contactNow.clear();
         t.savedFlags.clear();
 
         t.learnedBounds.clear();
@@ -266,7 +334,6 @@ namespace {
         t.lastRealPortalLearned = true;
         t.boundsSaved = false;
         t.boundsActive = false;
-        t.lineReal = nullptr;
         t.scratchSpecials.clear();
         t.touchedPortals.clear();
         t.ringCopies.clear();
@@ -329,28 +396,69 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
     bool bothSides = g.trajectoryBothSides && pl->m_levelSettings->m_platformerMode;
 
     // The state of each real player is saved once and shared by all its lines.
-    if (t.player1Enabled && pl->m_player1) {
-        PlayerData data = PlayerPracticeFixes::saveData(pl->m_player1);
+    bool dual = pl->m_gameState.m_isDualMode && pl->m_player2;
+    bool draw1 = t.player1Enabled;
+    bool draw2 = t.player2Enabled && dual;
 
-        createTrajectory(pl, t.fakePlayer1, pl->m_player1, data, true);
-        createTrajectory(pl, t.fakePlayer2, pl->m_player1, data, false);
+    if (draw1 || draw2) {
+        PlayerData data1 = PlayerPracticeFixes::saveData(pl->m_player1);
 
-        if (bothSides) {
-            createTrajectory(pl, t.fakePlayer1, pl->m_player1, data, true, true);
-            createTrajectory(pl, t.fakePlayer2, pl->m_player1, data, false, true);
+        if (!dual) {
+            for (int side = 0; side < (bothSides ? 2 : 1); side++) {
+                for (bool hold : { true, false }) {
+                    Line line;
+                    line.fake = hold ? t.fakePlayer1 : t.fakePlayer2;
+                    line.real = pl->m_player1;
+                    line.data = &data1;
+                    line.press = hold ? Press::Hold : Press::Release;
+                    simulate(pl, &line, nullptr, side == 1);
+                }
+            }
         }
-    }
+        else {
+            PlayerData data2 = PlayerPracticeFixes::saveData(pl->m_player2);
 
-    if (t.player2Enabled && pl->m_gameState.m_isDualMode && pl->m_player2) {
-        PlayerData data = PlayerPracticeFixes::saveData(pl->m_player2);
+            auto both = [&](Press press1, Press press2, bool show1, bool show2, bool inverted) {
+                Line line1;
+                line1.fake = t.fakePlayer1;
+                line1.real = pl->m_player1;
+                line1.data = &data1;
+                line1.press = press1;
+                line1.draw = show1;
 
-        createTrajectory(pl, t.fakePlayer2, pl->m_player2, data, true);
-        createTrajectory(pl, t.fakePlayer1, pl->m_player2, data, false);
+                Line line2;
+                line2.fake = t.fakePlayer2;
+                line2.real = pl->m_player2;
+                line2.data = &data2;
+                line2.press = press2;
+                line2.draw = show2;
 
-        if (bothSides) {
-            createTrajectory(pl, t.fakePlayer2, pl->m_player2, data, true, true);
-            createTrajectory(pl, t.fakePlayer1, pl->m_player2, data, false, true);
+                simulate(pl, &line1, &line2, inverted);
+            };
+
+            for (int side = 0; side < (bothSides ? 2 : 1); side++) {
+                bool inverted = side == 1;
+
+                // One button for both icons, or one each.
+                if (!pl->m_levelSettings->m_twoPlayerMode) {
+                    both(Press::Hold, Press::Hold, draw1, draw2, inverted);
+                    both(Press::Release, Press::Release, draw1, draw2, inverted);
+                    continue;
+                }
+                if (draw1) {
+                    both(Press::Hold, Press::Keep, true, false, inverted);
+                    both(Press::Release, Press::Keep, true, false, inverted);
+                }
+                if (draw2) {
+                    both(Press::Keep, Press::Hold, false, true, inverted);
+                    both(Press::Keep, Press::Release, false, true, inverted);
+                }
+            }
+
+            checkReal(pl->m_player2, data2, 2);
         }
+
+        checkReal(pl->m_player1, data1, 1);
     }
 
     restoreBounds(pl);
@@ -459,18 +567,80 @@ RingObject* ShowTrajectory::ringCopy(RingObject* ring) {
     return copy;
 }
 
-void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, PlayerObject* realPlayer, const PlayerData& playerData, bool hold, bool inverted) {
+PlayerObject* ShowTrajectory::partnerOf(PlayerObject* fake) {
+    if (!t.pair[0] || !t.pair[1]) return nullptr;
 
-    bool player2 = pl->m_player2 == realPlayer;
+    Line* other = fake == t.pair[0]->fake ? t.pair[1] : fake == t.pair[1]->fake ? t.pair[0] : nullptr;
+    return other && !other->cancelled ? other->fake : nullptr;
+}
+
+ShowTrajectory::BeforeClick ShowTrajectory::snapshot(PlayerObject* player) {
+    player->m_isObjectRectDirty = true;
+    return {
+        player->GameObject::getObjectRect(), player->getPosition(), player->m_position,
+        player->m_yVelocity, player->m_isUpsideDown, player->m_isOnGround
+    };
+}
+
+void ShowTrajectory::restoreSnapshot(PlayerObject* player, BeforeClick const& old) {
+    // Its partner is put back on its own.
+    bool muted = t.linkMuted;
+    t.linkMuted = true;
+    if (player->m_isUpsideDown != old.upsideDown) player->flipGravity(old.upsideDown, true);
+    t.linkMuted = muted;
+
+    player->setPosition(old.position);
+    player->m_position = old.absolute;
+    player->m_yVelocity = old.yVelocity;
+    player->m_isOnGround = old.onGround;
+}
+
+void ShowTrajectory::checkReal(PlayerObject* real, const PlayerData& data, int number) {
+    bool same = real->m_isUpsideDown == data.m_isUpsideDown && real->m_yVelocity == data.m_yVelocity
+        && real->m_isOnGround == data.m_isOnGround && real->m_jumpBuffered == data.m_jumpBuffered
+        && real->m_stateRingJump == data.m_stateRingJump && real->m_isGoingLeft == data.m_isGoingLeft
+        && real->m_isDashing == data.m_isDashing && real->m_playerSpeed == data.m_playerSpeed
+        && real->getPositionX() == data.position.x && real->getPositionY() == data.position.y;
+    if (same) return;
+
+    if (t.leakLogsLeft > 0) {
+        t.leakLogsLeft--;
+        log::warn("Trajectory: the simulation changed the real player {} (yVel {:.4f} -> {:.4f}, upside down {} -> {}, y {:.4f} -> {:.4f}, on ground {} -> {}), put back",
+            number, data.m_yVelocity, real->m_yVelocity, data.m_isUpsideDown, real->m_isUpsideDown,
+            data.position.y, real->getPositionY(), data.m_isOnGround, real->m_isOnGround);
+    }
+
+    real->m_isUpsideDown = data.m_isUpsideDown;
+    real->m_yVelocity = data.m_yVelocity;
+    real->m_isOnGround = data.m_isOnGround;
+    real->m_jumpBuffered = data.m_jumpBuffered;
+    real->m_stateRingJump = data.m_stateRingJump;
+    real->m_isGoingLeft = data.m_isGoingLeft;
+    real->m_isDashing = data.m_isDashing;
+    real->m_playerSpeed = data.m_playerSpeed;
+    if (real->getPositionX() != data.position.x || real->getPositionY() != data.position.y)
+        real->setPosition(data.position);
+    real->m_position = data.m_position;
+}
+
+void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inverted) {
     int length = std::clamp(t.length, 0, 5000);
 
-    auto& points = player2 ? t.player2Trajectory : t.player1Trajectory;
-    if (static_cast<int>(points.size()) < length) points.resize(length);
+    Line* lines[2] = { first, second };
+    int count = second ? 2 : 1;
 
-    alignFake(fakePlayer, realPlayer);
+    t.pair[0] = second ? first : nullptr;
+    t.pair[1] = second;
+
+    auto pointsOf = [&](Line* line) -> std::vector<cocos2d::CCPoint>& {
+        return line->real == pl->m_player2 ? t.player2Trajectory : t.player1Trajectory;
+    };
 
     // Copies the real player onto the fake one.
-    auto syncFake = [&]() {
+    auto sync = [&](Line* line) {
+        PlayerObject* fakePlayer = line->fake;
+        PlayerObject* realPlayer = line->real;
+
         // The copy only adds to these, so start from nothing.
         fakePlayer->m_touchedRings.clear();
         compat::usedRings(fakePlayer).clear();
@@ -486,7 +656,7 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
         auto* logRight = fakePlayer->m_collisionLogRight;
         auto* particles = fakePlayer->m_particleSystems;
 
-        PlayerPracticeFixes::applyData(fakePlayer, playerData, false, true);
+        PlayerPracticeFixes::applyData(fakePlayer, *line->data, false, true);
 
         fakePlayer->m_collisionLogTop = logTop;
         fakePlayer->m_collisionLogBottom = logBottom;
@@ -507,33 +677,6 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
         fakePlayer->m_isObjectRectDirty = true;
     };
 
-    syncFake();
-
-    // "Is dashing" is not part of the copy. The hold line follows a dash for as
-    // long as the real player is in it; the moment the button is let go the
-    // real player stops dashing, and so does the line. A running dash is started
-    // through the game, then the real player's numbers are put back over it.
-    bool dashing = realPlayer->m_isDashing && realPlayer->m_dashRing;
-    if (dashing) {
-        // The real orb: starting a dash only reads its direction.
-        fakePlayer->startDashing(realPlayer->m_dashRing);
-        syncFake();
-        fakePlayer->m_isDashing = true;
-    }
-
-    t.cancelTrajectory = false;
-    t.orbFired = dashing; // the button is already held, there is no new click
-    t.holdLine = hold;
-    t.lineReal = realPlayer;
-    t.firingSpecial = false;
-    pl->m_gameState.m_activatedObjectIDs.clear();
-
-    // Pads and portals the real player is already inside have been handled by
-    // the real game; the first sub-step only records them as "already touched".
-    t.seeding = true;
-    t.contactPrev.clear();
-    t.contactNow.clear();
-
     // The real player may be moved in more than one sub-step per tick; copy
     // that so the line follows the same path.
     float tick = tickDelta(pl);
@@ -541,94 +684,165 @@ void ShowTrajectory::createTrajectory(PlayLayer* pl, PlayerObject* fakePlayer, P
     int subSteps = std::clamp(static_cast<int>(std::round(tick / sub)), 1, 4);
     float stepDelta = tick / subSteps;
 
-    fakePlayer->m_isObjectRectDirty = true;
-    t.beforeClick = {
-        fakePlayer->GameObject::getObjectRect(), fakePlayer->getPosition(), fakePlayer->m_position,
-        fakePlayer->m_yVelocity, fakePlayer->m_isUpsideDown, fakePlayer->m_isOnGround
-    };
+    t.firingSpecial = false;
+    pl->m_gameState.m_activatedObjectIDs.clear();
 
-    // The orb the player is inside of takes the click. Looking for it runs a
-    // collision check, so the fake player is put back afterwards.
-    RingObject* startOrb = nullptr;
-    if (hold && !dashing && t.simOrbs) {
-        startOrb = orbAtStart(pl, fakePlayer, realPlayer, stepDelta);
-        syncFake();
+    // Everyone in place first. A flip in here only corrects the fake player.
+    t.linkMuted = true;
+
+    for (int l = 0; l < count; l++) {
+        Line* line = t.line = lines[l];
+        PlayerObject* fakePlayer = line->fake;
+        PlayerObject* realPlayer = line->real;
+
+        auto& points = pointsOf(line);
+        if (static_cast<int>(points.size()) < length) points.resize(length);
+
+        alignFake(fakePlayer, realPlayer);
+        sync(line);
+
+        // "Is dashing" is not part of the copy. The hold line follows a dash for as
+        // long as the real player is in it; the moment the button is let go the
+        // real player stops dashing, and so does the line. A running dash is started
+        // through the game, then the real player's numbers are put back over it.
+        line->dashing = realPlayer->m_isDashing && realPlayer->m_dashRing;
+        if (line->dashing) {
+            // The real orb: starting a dash only reads its direction.
+            fakePlayer->startDashing(realPlayer->m_dashRing);
+            sync(line);
+            fakePlayer->m_isDashing = true;
+        }
+
+        line->cancelled = false;
+        // A held button is not a new click.
+        line->orbFired = line->dashing || line->press == Press::Keep;
+
+        // Pads and portals the real player is already inside have been handled by
+        // the real game; the first sub-step only records them as "already touched".
+        line->seeding = true;
+        line->beforeClick = snapshot(fakePlayer);
+
+        // The orb the player is inside of takes the click. Looking for it runs a
+        // collision check, so the fake player is put back afterwards.
+        if (line->press == Press::Hold && !line->dashing && t.simOrbs) {
+            line->startOrb = orbAtStart(pl, fakePlayer, realPlayer, stepDelta);
+            sync(line);
+        }
     }
+
+    t.linkMuted = false;
 
     // Same order as a real tick: input, move, collide, rotate.
-    if (hold) {
-        if (startOrb) clickOrb(pl, fakePlayer, startOrb);
-        // Already held in a dash; another press could end it.
-        else if (!dashing) fakePlayer->pushButton(static_cast<PlayerButton>(1));
-    }
-    else {
-        fakePlayer->releaseButton(static_cast<PlayerButton>(1));
-        if (fakePlayer->m_isDashing) fakePlayer->stopDashing();
+    for (int l = 0; l < count; l++) {
+        Line* line = t.line = lines[l];
+        PlayerObject* fakePlayer = line->fake;
+
+        if (line->press == Press::Hold) {
+            if (line->startOrb) clickOrb(pl, fakePlayer, line->startOrb);
+            // Already held in a dash; another press could end it.
+            else if (!line->dashing) fakePlayer->pushButton(static_cast<PlayerButton>(1));
+        }
+        else if (line->press == Press::Release) {
+            fakePlayer->releaseButton(static_cast<PlayerButton>(1));
+            if (fakePlayer->m_isDashing) fakePlayer->stopDashing();
+        }
+
+        if (pl->m_levelSettings->m_platformerMode)
+            (inverted ? !line->real->m_isGoingLeft : line->real->m_isGoingLeft)
+                ? fakePlayer->pushButton(static_cast<PlayerButton>(2))
+                : fakePlayer->pushButton(static_cast<PlayerButton>(3));
     }
 
-    if (pl->m_levelSettings->m_platformerMode)
-        (inverted ? !realPlayer->m_isGoingLeft : realPlayer->m_isGoingLeft)
-            ? fakePlayer->pushButton(static_cast<PlayerButton>(2))
-            : fakePlayer->pushButton(static_cast<PlayerButton>(3));
-
-    SegmentBatcher batch;
-    batch.node = t.trajectoryNode();
+    SegmentBatcher batches[2];
+    cocos2d::CCPoint prevPos[2];
+    bool finished[2] = { false, false };
+    for (auto& batch : batches) batch.node = t.trajectoryNode();
 
     for (int i = 0; i < length; i++) {
-        CCPoint prevPos = fakePlayer->getPosition();
+        // Only the lines that are shown matter for when to stop.
+        bool any = false;
+        for (int l = 0; l < count; l++) any = any || (!finished[l] && lines[l]->draw);
+        if (!any) break;
 
-        if (hold) points[i] = prevPos;
-
-        for (int s = 0; s < subSteps && !t.cancelTrajectory; s++) {
-            // What the player touched on the last sub-step is "already touched".
-            t.contactPrev.swap(t.contactNow);
-            t.contactNow.clear();
-
-            fakePlayer->m_collisionLogTop->removeAllObjects();
-            fakePlayer->m_collisionLogBottom->removeAllObjects();
-            fakePlayer->m_collisionLogLeft->removeAllObjects();
-            fakePlayer->m_collisionLogRight->removeAllObjects();
-
-            fakePlayer->update(stepDelta);
-
-            // Pads, orbs and portals are collected during the check and handled
-            // after it, all against the same player box.
-            t.scratchSpecials.clear();
-            t.touchedPortals.clear();
-            pl->checkCollisions(fakePlayer, stepDelta, false);
-
-            if (!t.cancelTrajectory && !(t.scratchSpecials.empty() && t.touchedPortals.empty()))
-                touchSpecials(pl, fakePlayer);
-            t.seeding = false;
-            if (t.cancelTrajectory) break;
-            fakePlayer->updateRotation(stepDelta);
+        for (int l = 0; l < count; l++) {
+            if (finished[l]) continue;
+            prevPos[l] = lines[l]->fake->getPosition();
+            if (lines[l]->press == Press::Hold) pointsOf(lines[l])[i] = prevPos[l];
         }
 
-        fakePlayer->updatePlayerScale();
+        for (int s = 0; s < subSteps; s++) {
+            for (int l = 0; l < count; l++) {
+                if (lines[l]->cancelled) continue;
+                Line* line = t.line = lines[l];
+                PlayerObject* fakePlayer = line->fake;
 
-        if (t.cancelTrajectory) {
-            batch.add(prevPos, fakePlayer->getPosition(), hold ? t.color1 : t.color2);
-            batch.flush();
-            drawPlayerHitbox(fakePlayer, t.trajectoryNode());
-            break;
+                // What the player touched on the last sub-step is "already touched".
+                line->contactPrev.swap(line->contactNow);
+                line->contactNow.clear();
+
+                fakePlayer->m_collisionLogTop->removeAllObjects();
+                fakePlayer->m_collisionLogBottom->removeAllObjects();
+                fakePlayer->m_collisionLogLeft->removeAllObjects();
+                fakePlayer->m_collisionLogRight->removeAllObjects();
+
+                fakePlayer->update(stepDelta);
+
+                // Pads, orbs and portals are collected during the check and handled
+                // after it, all against the same player box.
+                t.scratchSpecials.clear();
+                t.touchedPortals.clear();
+                pl->checkCollisions(fakePlayer, stepDelta, false);
+
+                if (!line->cancelled && !(t.scratchSpecials.empty() && t.touchedPortals.empty()))
+                    touchSpecials(pl, fakePlayer);
+                line->seeding = false;
+            }
+
+            // Both have moved before either one rotates.
+            for (int l = 0; l < count; l++)
+                if (!lines[l]->cancelled) lines[l]->fake->updateRotation(stepDelta);
         }
 
-        cocos2d::ccColor4F color = hold ? t.color1 : t.color2;
+        for (int l = 0; l < count; l++) {
+            if (finished[l]) continue;
+            Line* line = lines[l];
+            PlayerObject* fakePlayer = line->fake;
+            bool hold = line->press == Press::Hold;
 
-        if (!hold && points[i] == prevPos)
-            color = t.color3;
+            fakePlayer->updatePlayerScale();
 
-        if (i >= length - 40)
-            color.a = (length - i) / 40.f;
+            if (line->cancelled) {
+                finished[l] = true;
+                if (!line->draw) continue;
 
-        batch.add(prevPos, fakePlayer->getPosition(), color);
+                batches[l].add(prevPos[l], fakePlayer->getPosition(), hold ? t.color1 : t.color2);
+                batches[l].flush();
+                drawPlayerHitbox(fakePlayer, t.trajectoryNode());
+                continue;
+            }
+            if (!line->draw) continue;
+
+            cocos2d::ccColor4F color = hold ? t.color1 : t.color2;
+
+            if (!hold && pointsOf(line)[i] == prevPos[l])
+                color = t.color3;
+
+            if (i >= length - 40)
+                color.a = (length - i) / 40.f;
+
+            batches[l].add(prevPos[l], fakePlayer->getPosition(), color);
+        }
     }
 
-    batch.flush();
-    t.debugSegments += batch.drawn;
+    for (auto& batch : batches) {
+        batch.flush();
+        t.debugSegments += batch.drawn;
+    }
 
-    t.seeding = false;
     t.firingSpecial = false;
+    t.line = &t.idle;
+    t.pair[0] = nullptr;
+    t.pair[1] = nullptr;
     restoreActivationFlags();
     restoreBounds(pl);
 }
@@ -788,6 +1002,8 @@ void ShowTrajectory::applyBounds(GJBaseGameLayer* layer, PlayerObject* fake, Gam
     else {
         // Never passed: a box as high as the mode, centered on the portal,
         // lined up with the grid and never below the ground.
+        // (In a dual it also depends on the mode of the other icon.)
+        LinkScope scope(fake);
         float height = state.m_isDualMode ? layer->getGroundHeight(fake, type) : layer->getGroundHeightForMode(type);
         if (!(height >= 60.f && height <= 900.f)) height = 300.f;
 
@@ -899,7 +1115,7 @@ bool ShowTrajectory::orbUsable(PlayerObject* fake, RingObject* ring) {
     if (ring->m_isMultiActivate) return true;
 
     auto* pl = PlayLayer::get();
-    bool player2 = pl && t.lineReal == pl->m_player2;
+    bool player2 = pl && t.line->real == pl->m_player2;
     return !t.usedOrbs.contains({ ring->m_uniqueID, player2 });
 }
 
@@ -910,7 +1126,7 @@ RingObject* ShowTrajectory::orbAtStart(PlayLayer* pl, PlayerObject* fake, Player
     t.probing = true;
     pl->checkCollisions(fake, dt, false);
     t.probing = false;
-    t.cancelTrajectory = false;
+    t.line->cancelled = false;
 
     // And the ones the game says the player is touching.
     if (auto* rings = real->m_touchingRings)
@@ -920,7 +1136,7 @@ RingObject* ShowTrajectory::orbAtStart(PlayLayer* pl, PlayerObject* fake, Player
 
     RingObject* best = nullptr;
     float bestDist = FLT_MAX;
-    auto const& rect = t.beforeClick.rect;
+    auto const& rect = t.line->beforeClick.rect;
 
     for (GameObject* obj : t.scratchSpecials) {
         if (!trajtype::isOrb(static_cast<int>(obj->m_objectType))) continue;
@@ -958,6 +1174,10 @@ void ShowTrajectory::clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* rin
     // The fake player holds the copy, so the game's own press can give the
     // click to it.
     PlayerSig before = sigOf(fake);
+    BeforeClick own = snapshot(fake);
+    PlayerObject* partner = partnerOf(fake);
+    BeforeClick others = partner ? snapshot(partner) : BeforeClick{};
+
     t.firedRing = nullptr;
     t.firingSpecial = true;
     fake->pushButton(static_cast<PlayerButton>(1));
@@ -965,13 +1185,10 @@ void ShowTrajectory::clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* rin
     bool byPress = t.firedRing != nullptr;
     if (!byPress) {
         // The gamemode took the click instead (ball, swing and spider flip
-        // gravity on one). Undo that and click the orb directly.
-        auto const& old = t.beforeClick;
-        if (fake->m_isUpsideDown != old.upsideDown) fake->flipGravity(old.upsideDown, true);
-        fake->setPosition(old.position);
-        fake->m_position = old.absolute;
-        fake->m_yVelocity = old.yVelocity;
-        fake->m_isOnGround = old.onGround;
+        // gravity on one). Undo that, also for the partner a flip was passed on
+        // to, and click the orb directly.
+        restoreSnapshot(fake, own);
+        if (partner) restoreSnapshot(partner, others);
 
         fake->ringJump(copy, true);
         t.firedRing = copy;
@@ -979,7 +1196,7 @@ void ShowTrajectory::clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* rin
 
     aimDash(fake, t.firedRing);
     t.firingSpecial = false;
-    t.orbFired = true;
+    t.line->orbFired = true;
     fake->m_isObjectRectDirty = true;
 
     L1_TRAJ_DBG("Trajectory: orb id {} type {} clicked at the start | by the game's press {} | yVel {:.4f} -> {:.4f} dash {} upsideDown {} -> {}",
@@ -1025,19 +1242,19 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         // is inside right now (see clickOrb) or gets inside on its first step,
         // when the press is still fresh. An orb further along is passed without it, so a
         // jump that has to skip an orb still shows.
-        if (orb && !t.seeding) continue;
+        if (orb && !t.line->seeding) continue;
 
         if (!touchesHitbox(layer, fake, playerRect, obj)) continue;
 
         // Fire once per touch: not while the player stays inside, and not for
         // a pad or portal the real game already handled before the first sub-step.
-        bool wasTouching = t.contactPrev.count(obj) != 0;
-        bool firstThisStep = t.contactNow.insert(obj).second;
+        bool wasTouching = t.line->contactPrev.count(obj) != 0;
+        bool firstThisStep = t.line->contactNow.insert(obj).second;
         if (wasTouching || !firstThisStep) continue;
-        if (t.seeding && !orb) continue;
+        if (t.line->seeding && !orb) continue;
 
         if (orb) {
-            if (t.orbFired) continue;
+            if (t.line->orbFired) continue;
 
             auto* ring = typeinfo_cast<RingObject*>(obj);
             if (!ring) continue;
@@ -1067,18 +1284,23 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             t.firingSpecial = false;
 
             L1_TRAJ_DBG("Trajectory: pad id {} type {} | {} line | changed {} | yVel {:.2f} -> {:.2f} gravity flipped {}",
-                pad->m_objectID, type, t.holdLine ? "hold" : "release", changed, before.yVel, fake->m_yVelocity, before.upsideDown != fake->m_isUpsideDown);
+                pad->m_objectID, type, (t.line->press == ShowTrajectory::Press::Hold) ? "hold" : "release", changed, before.yVel, fake->m_yVelocity, before.upsideDown != fake->m_isUpsideDown);
         }
         else {
             const char* from = modeOf(fake);
             applyModePortal(fake, type);
 
             // A portal that sets the floor and ceiling: use its height from here on.
+            // The two icons of a dual share it: it stays while the other one needs it.
+            auto* partner = partnerOf(fake);
+            bool shared = partner && (partner->m_isShip || partner->m_isBall || partner->m_isBird
+                || partner->m_isDart || partner->m_isSpider || partner->m_isSwing);
+
             if (isBoundedMode(type)) applyBounds(layer, fake, obj, type);
-            else restoreBounds(layer);
+            else if (!shared) restoreBounds(layer);
 
             L1_TRAJ_DBG("Trajectory: mode portal id {} type {} at y {:.1f} | {} line | {} -> {} | portal Y {:.1f} ({}) floor {:.1f} ceiling {:.1f} | yVel {:.2f} upsideDown {} onGround {} speed {:.2f}",
-                obj->m_objectID, type, obj->getPositionY(), t.holdLine ? "hold" : "release", from, modeOf(fake),
+                obj->m_objectID, type, obj->getPositionY(), (t.line->press == ShowTrajectory::Press::Hold) ? "hold" : "release", from, modeOf(fake),
                 layer->m_gameState.m_portalY, t.learnedBounds.count(obj) ? "learned" : "estimated", layer->getMinPortalY(), layer->getMaxPortalY(),
                 fake->m_yVelocity, fake->m_isUpsideDown, fake->m_isOnGround, fake->m_playerSpeed);
         }
@@ -1098,7 +1320,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
     if (auto* ring = ringCopy(static_cast<RingObject*>(bestOrb))) {
         int type = static_cast<int>(ring->m_objectType);
 
-        t.orbFired = true;
+        t.line->orbFired = true;
         ring->m_activated = false;
         ring->m_activatedByPlayer1 = false;
         ring->m_activatedByPlayer2 = false;
@@ -1133,7 +1355,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         t.firingSpecial = false;
 
         L1_TRAJ_DBG("Trajectory: orb id {} type {} | {} line | reached on the first step | force {} touch {} click {} | yVel {:.2f} -> {:.2f} dash {} | box {:.1f}x{:.1f} radius {:.1f} gameCircle {}",
-            ring->m_objectID, type, t.holdLine ? "hold" : "release", byForce, byTouch, byClick, before.yVel, fake->m_yVelocity, fake->m_isDashing,
+            ring->m_objectID, type, (t.line->press == ShowTrajectory::Press::Hold) ? "hold" : "release", byForce, byTouch, byClick, before.yVel, fake->m_yVelocity, fake->m_isDashing,
             ring->getObjectRect().size.width, ring->getObjectRect().size.height, ring->m_objectRadius, layer->playerCircleCollision(fake, ring));
 
         fake->m_isObjectRectDirty = true;
@@ -1235,6 +1457,13 @@ void ShowTrajectory::updateMergedColor() {
 void ShowTrajectory::handlePortal(PlayerObject* player, int id) {
     if (!portalIDs.contains(id)) return;
 
+    // In a dual through the level, which is what passes a flip on to the partner.
+    auto flip = [&](bool upsideDown) {
+        auto* pl = PlayLayer::get();
+        if (pl && partnerOf(player)) pl->flipGravity(player, upsideDown, true);
+        else player->flipGravity(upsideDown, true);
+    };
+
     switch (id) {
     case 101:
         player->togglePlayerScale(true, true);
@@ -1247,10 +1476,10 @@ void ShowTrajectory::handlePortal(PlayerObject* player, int id) {
     // Gravity portals set gravity (not toggle), so only flip when it differs;
     // they're touched every tick while overlapping.
     case 11:
-        if (!player->m_isUpsideDown) player->flipGravity(true, true);
+        if (!player->m_isUpsideDown) flip(true);
         break;
     case 10:
-        if (player->m_isUpsideDown) player->flipGravity(false, true);
+        if (player->m_isUpsideDown) flip(false);
         break;
     case 200: player->m_playerSpeed = 0.7f; break;
     case 201: player->m_playerSpeed = 0.9f; break;
@@ -1328,7 +1557,12 @@ class $modify(PlayLayer) {
                 L1_TRAJ_DBG("Trajectory: the game killed the simulated player on object id {} type {}", gameObject->m_objectID, static_cast<int>(gameObject->m_objectType));
 
             t.deathRotation = player->getRotation();
-            t.cancelTrajectory = true;
+            for (auto* line : t.pair)
+                if (line && line->fake == player && line != t.line) {
+                    line->cancelled = true;
+                    return;
+                }
+            t.line->cancelled = true;
             return;
         }
 
@@ -1393,7 +1627,7 @@ class $modify(GJBaseGameLayer) {
             // (a click at the orb the player is inside); the release line
             // flies past them.
             bool wantPads = t.simPads;
-            bool wantOrbs = t.simOrbs && t.holdLine;
+            bool wantOrbs = t.simOrbs && (t.line->press == ShowTrajectory::Press::Hold);
             bool wantPortals = t.simPortals;
 
             // The game reuses these lists: only the first p2 entries belong to
@@ -1445,9 +1679,9 @@ class $modify(GJBaseGameLayer) {
                 obj->m_isDisabled2 = false;
             }
 
-            if (!t.cancelTrajectory && !hazards.empty() && ShowTrajectory::touchesHazard(this, p0, hazards)) {
+            if (!t.line->cancelled && !hazards.empty() && ShowTrajectory::touchesHazard(this, p0, hazards)) {
                 t.deathRotation = p0->getRotation();
-                t.cancelTrajectory = true;
+                t.line->cancelled = true;
             }
 
             return;
@@ -1470,6 +1704,17 @@ class $modify(GJBaseGameLayer) {
         }
 
         return GJBaseGameLayer::canBeActivatedByPlayer(p0, p1);
+    }
+
+    // See LinkScope.
+    void flipGravity(PlayerObject * p0, bool p1, bool p2) {
+        if (!t.creatingTrajectory) return GJBaseGameLayer::flipGravity(p0, p1, p2);
+
+        auto* player = isRealPlayer(p0) ? t.linkTarget : p0;
+        if (!player || t.linkDepth > 6) return;
+
+        LinkScope scope(player);
+        GJBaseGameLayer::flipGravity(player, p1, true);
     }
 
     // Floor and ceiling of the line being simulated.
@@ -1553,6 +1798,24 @@ class $modify(PlayerObject) {
         PlayLayer* pl = PlayLayer::get();
         if (pl && (this == pl->m_player1 || this == pl->m_player2))
             t.realDelta = dt;
+    }
+
+    // See LinkScope.
+    void flipGravity(bool p0, bool p1) {
+        if (!t.creatingTrajectory) return PlayerObject::flipGravity(p0, p1);
+
+        if (isRealPlayer(this)) {
+            // The game passing a flip on to "the other player".
+            auto* partner = t.linkTarget;
+            if (partner && t.linkDepth <= 6) {
+                L1_TRAJ_DBG("Trajectory: gravity link, partner {} upside down {} -> {}", modeOf(partner), partner->m_isUpsideDown, p0);
+                partner->flipGravity(p0, true);
+            }
+            return;
+        }
+
+        LinkScope scope(this);
+        PlayerObject::flipGravity(p0, p1);
     }
 
     void playSpiderDashEffect(cocos2d::CCPoint p0, cocos2d::CCPoint p1) {
