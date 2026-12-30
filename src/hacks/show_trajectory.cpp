@@ -3,6 +3,7 @@
 #include <cfloat>
 #include <cmath>
 #include <chrono>
+#include <string_view>
 
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -321,6 +322,9 @@ namespace {
         t.linkTarget = nullptr;
         t.linkMuted = false;
         t.linkDepth = 0;
+        t.link[0] = ShowTrajectory::Link::Unknown;
+        t.link[1] = ShowTrajectory::Link::Unknown;
+        t.linkWatching = false;
         t.leakLogsLeft = 10;
         t.creatingTrajectory = false;
         t.firingSpecial = false;
@@ -572,6 +576,65 @@ PlayerObject* ShowTrajectory::partnerOf(PlayerObject* fake) {
 
     Line* other = fake == t.pair[0]->fake ? t.pair[1] : fake == t.pair[1]->fake ? t.pair[0] : nullptr;
     return other && !other->cancelled ? other->fake : nullptr;
+}
+
+bool ShowTrajectory::gravityLinked(PlayLayer* pl, PlayerObject* a, PlayerObject* b) {
+    // Set by a trigger in the level.
+    if (!pl->m_gameState.m_isDualMode || pl->m_gameState.m_unlinkDualGravity) return false;
+
+    bool sameMode = std::string_view(modeOf(a)) == modeOf(b);
+    Link seen = t.link[sameMode];
+
+    // Until the real icons have shown it: linked while they share a gamemode.
+    return seen == Link::Unknown ? sameMode : seen == Link::Linked;
+}
+
+void ShowTrajectory::linkPartner(PlayerObject* fake) {
+    if (t.linkMuted) return;
+
+    auto* pl = PlayLayer::get();
+    auto* partner = partnerOf(fake);
+    if (!pl || !partner) return;
+
+    // Linked icons have opposite gravity.
+    if (partner->m_isUpsideDown != fake->m_isUpsideDown || !gravityLinked(pl, fake, partner)) return;
+
+    L1_TRAJ_DBG("Trajectory: gravity link, partner {} upside down {} -> {} (by the bot)", modeOf(partner), partner->m_isUpsideDown, !fake->m_isUpsideDown);
+    partner->flipGravity(!fake->m_isUpsideDown, true);
+}
+
+void ShowTrajectory::learnLink(PlayLayer* pl) {
+    if (!pl->m_player2 || !pl->m_gameState.m_isDualMode || pl->m_gameState.m_unlinkDualGravity) {
+        t.linkWatching = false;
+        return;
+    }
+
+    // A restart or a checkpoint puts both back; that isn't a flip.
+    double time = pl->m_gameState.m_levelTime;
+    if (time < t.linkTime) t.linkWatching = false;
+    t.linkTime = time;
+
+    bool now1 = pl->m_player1->m_isUpsideDown;
+    bool now2 = pl->m_player2->m_isUpsideDown;
+    bool flipped1 = now1 != t.linkWas1;
+    bool flipped2 = now2 != t.linkWas2;
+
+    // From the same gravity a single flip makes them opposite either way, so it
+    // says nothing.
+    if (t.linkWatching && t.linkWas1 != t.linkWas2 && (flipped1 || flipped2)) {
+        bool sameMode = std::string_view(modeOf(pl->m_player1)) == modeOf(pl->m_player2);
+        Link seen = flipped1 && flipped2 ? Link::Linked : Link::Separate;
+
+        if (t.link[sameMode] != seen) {
+            t.link[sameMode] = seen;
+            log::info("Trajectory: gravity of the dual is {} ({} and {})", seen == Link::Linked ? "linked" : "separate",
+                modeOf(pl->m_player1), modeOf(pl->m_player2));
+        }
+    }
+
+    t.linkWatching = true;
+    t.linkWas1 = now1;
+    t.linkWas2 = now2;
 }
 
 ShowTrajectory::BeforeClick ShowTrajectory::snapshot(PlayerObject* player) {
@@ -1195,6 +1258,7 @@ void ShowTrajectory::clickOrb(PlayLayer* pl, PlayerObject* fake, RingObject* rin
     }
 
     aimDash(fake, t.firedRing);
+    if (fake->m_isUpsideDown != own.upsideDown) linkPartner(fake);
     t.firingSpecial = false;
     t.line->orbFired = true;
     fake->m_isObjectRectDirty = true;
@@ -1280,6 +1344,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
             PlayerSig before = sigOf(fake);
             layer->bumpPlayer(fake, pad);
             bool changed = !(sigOf(fake) == before);
+            if (fake->m_isUpsideDown != before.upsideDown) linkPartner(fake);
 
             t.firingSpecial = false;
 
@@ -1351,6 +1416,7 @@ void ShowTrajectory::touchSpecials(GJBaseGameLayer* layer, PlayerObject* fake) {
         }
 
         aimDash(fake, ring);
+        if (fake->m_isUpsideDown != before.upsideDown) linkPartner(fake);
 
         t.firingSpecial = false;
 
@@ -1790,7 +1856,15 @@ class $modify(PlayerObject) {
 
     void update(float dt) {
         // The player moves now: later clicks belong to the next step.
-        if (!t.creatingTrajectory) Global::get().stepOpen = false;
+        if (!t.creatingTrajectory) {
+            auto& g = Global::get();
+            g.stepOpen = false;
+
+            if (g.showTrajectory) {
+                auto* pl = PlayLayer::get();
+                if (pl && this == pl->m_player1) ShowTrajectory::learnLink(pl);
+            }
+        }
 
         PlayerObject::update(dt);
 
@@ -1814,8 +1888,13 @@ class $modify(PlayerObject) {
             return;
         }
 
-        LinkScope scope(this);
-        PlayerObject::flipGravity(p0, p1);
+        bool was = m_isUpsideDown;
+        {
+            LinkScope scope(this);
+            PlayerObject::flipGravity(p0, p1);
+        }
+        // The game may only pass a flip on for the players it knows.
+        if (m_isUpsideDown != was) ShowTrajectory::linkPartner(this);
     }
 
     void playSpiderDashEffect(cocos2d::CCPoint p0, cocos2d::CCPoint p1) {

@@ -2,6 +2,7 @@
 * Fixed Frame Stepper input delay in specific cases
 * Added warning icon when enabling cheats
 * Added update checker
+* Fixed dumbass show trajectory messing with physics cause why
 
 # 2.4.0
 * Added Frame Stepper

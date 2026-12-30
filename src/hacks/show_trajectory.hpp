@@ -125,6 +125,16 @@ public:
     // The other icon of a simulated dual, or nullptr.
     static PlayerObject* partnerOf(PlayerObject* fake);
 
+    // Whether a gravity flip of one icon flips the other one too.
+    static bool gravityLinked(PlayLayer* pl, PlayerObject* a, PlayerObject* b);
+
+    // `fake` has just flipped: its partner follows if they are linked and the
+    // game hasn't done it already.
+    static void linkPartner(PlayerObject* fake);
+
+    // Watches the real icons of a dual, once per step.
+    static void learnLink(PlayLayer* pl);
+
     static BeforeClick snapshot(PlayerObject* player);
     static void restoreSnapshot(PlayerObject* player, BeforeClick const& old);
 
@@ -270,6 +280,15 @@ public:
     PlayerObject* linkTarget = nullptr;
     bool linkMuted = false; // setting up: a flip is only a correction
     int linkDepth = 0;
+
+    // What the real icons did the last time one of them flipped, for icons in
+    // [0] different and [1] the same gamemode. Kept for the whole level.
+    enum class Link { Unknown, Linked, Separate };
+    Link link[2] = { Link::Unknown, Link::Unknown };
+    bool linkWatching = false;
+    double linkTime = 0.0;
+    bool linkWas1 = false;
+    bool linkWas2 = false;
     int leakLogsLeft = 10;
 
     // Orbs the real players used in this attempt (unique ID, is player 2). The
