@@ -14,9 +14,10 @@ class MyRenderTexture {
 public:
     unsigned width, height;
     int old_fbo, old_rbo;
-    unsigned fbo;
+    unsigned fbo = 0;
     geode::prelude::CCTexture2D* texture = nullptr;
     void begin();
+    void end(); // gives the video memory back; main thread only
     void capture(std::mutex& lock, std::vector<uint8_t>& data, volatile bool& lul);
 };
 

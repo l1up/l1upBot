@@ -275,9 +275,19 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, const PlayerData& data
     for (const auto& el : data.m_playerFollowFloats)
         player->m_playerFollowFloats.push_back(el);
 
-    if (!isFakePlayer)
+    // The game deletes these along with a player, so a simulated one keeps its own.
+    if (!isFakePlayer) {
         player->m_mainLayer = data.m_mainLayer;
-    
+        player->m_collisionLogTop = data.m_collisionLogTop;
+        player->m_collisionLogBottom = data.m_collisionLogBottom;
+        player->m_collisionLogLeft = data.m_collisionLogLeft;
+        player->m_collisionLogRight = data.m_collisionLogRight;
+        player->m_particleSystems = data.m_particleSystems;
+        player->m_touchingRings = data.m_touchingRings;
+        player->m_iconRequestID = data.m_iconRequestID;
+        player->m_unk958 = data.m_unk958;
+    }
+
     player->m_wasTeleported = data.m_wasTeleported; 
     player->m_fixGravityBug = data.m_fixGravityBug;
     player->m_reverseSync = data.m_reverseSync;
@@ -290,10 +300,6 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, const PlayerData& data
     player->m_slopeStartTime = data.m_slopeStartTime;
     player->m_justPlacedStreak = data.m_justPlacedStreak;
     player->m_maybeLastGroundObject = data.m_maybeLastGroundObject;
-    player->m_collisionLogTop = data.m_collisionLogTop;
-    player->m_collisionLogBottom = data.m_collisionLogBottom;
-    player->m_collisionLogLeft = data.m_collisionLogLeft;
-    player->m_collisionLogRight = data.m_collisionLogRight;
     player->m_lastCollisionBottom = data.m_lastCollisionBottom;
     player->m_lastCollisionTop = data.m_lastCollisionTop;
     player->m_lastCollisionLeft = data.m_lastCollisionLeft;
@@ -324,7 +330,6 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, const PlayerData& data
     player->unk_584 = data.unk_584;
     player->m_collidingWithSlopeId = data.m_collidingWithSlopeId;
     player->m_slopeFlipGravityRelated = data.m_slopeFlipGravityRelated;
-    player->m_particleSystems = data.m_particleSystems;
     player->m_slopeAngleRadians = data.m_slopeAngleRadians;
     player->m_rotationSpeed = data.m_rotationSpeed;
     player->m_rotateSpeed = data.m_rotateSpeed;
@@ -425,7 +430,6 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, const PlayerData& data
     player->m_isLocked = data.m_isLocked;
     player->m_controlsDisabled = data.m_controlsDisabled;
     player->m_lastGroundedPos = data.m_lastGroundedPos;
-    player->m_touchingRings = data.m_touchingRings;
     player->m_lastActivatedPortal = data.m_lastActivatedPortal;
     player->m_hasEverJumped = data.m_hasEverJumped;
     player->m_hasEverHitRing = data.m_hasEverHitRing;
@@ -487,8 +491,6 @@ void PlayerPracticeFixes::applyData(PlayerObject* player, const PlayerData& data
     player->m_playerSpeedAC = data.m_playerSpeedAC;
     player->m_fixRobotJump = data.m_fixRobotJump;
     player->m_inputsLocked = data.m_inputsLocked;
-    player->m_iconRequestID = data.m_iconRequestID;
-    player->m_unk958 = data.m_unk958;
     player->m_unkUnused = data.m_unkUnused;
     player->m_isOutOfBounds = data.m_isOutOfBounds;
     player->m_fallStartY = data.m_fallStartY;

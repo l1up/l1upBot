@@ -675,6 +675,7 @@ void Renderer::stop(int frame) {
     }
 
     pause = false;
+    renderer.end();
     changeRes(true);
 }
 
@@ -696,7 +697,22 @@ void Renderer::changeRes(bool og) {
     view->m_fScaleY = scaleY;
 }
 
+void MyRenderTexture::end() {
+    if (fbo != 0) {
+#ifdef GEODE_IS_WINDOWS
+        if (!Global::get().renderer.usingApi) glDeleteFramebuffersEXT(1, &fbo);
+        else
+#endif
+        glDeleteFramebuffers(1, &fbo);
+        fbo = 0;
+    }
+
+    CC_SAFE_RELEASE_NULL(texture);
+}
+
 void MyRenderTexture::begin() {
+    end();
+
     if (Global::get().renderer.usingApi) {
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
 
@@ -715,8 +731,6 @@ void MyRenderTexture::begin() {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, texture->getName(), 0);
 
         texture->setAliasTexParameters();
-
-        texture->autorelease();
 
         glBindRenderbuffer(GL_RENDERBUFFER, old_rbo);
         glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
@@ -740,8 +754,6 @@ void MyRenderTexture::begin() {
         glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, texture->getName(), 0);
 
         texture->setAliasTexParameters();
-
-        texture->autorelease();
 
         glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, old_rbo);
         glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, old_fbo);

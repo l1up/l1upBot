@@ -186,9 +186,9 @@ public:
     // The fake players' own particles and trails live in the real level.
     static void hideFakeVisuals(PlayerObject* fake);
 
-    // Gives each fake player its own "touching rings" list, with copies of the
-    // orbs in it (the practice-fix data copy points it at the real list).
-    static void ownTouchingRings(PlayerObject* fake, PlayerObject* real);
+    // Fills a fake player's "touching rings" list with copies of the orbs in the
+    // real player's.
+    static void copyTouchingRings(PlayerObject* fake, PlayerObject* real);
 
     // The simulation's own copy of an orb, brought up to date. nullptr if the
     // game can't make one.
@@ -317,10 +317,6 @@ public:
     std::vector<GameObject*> scratchDisabled;
     std::vector<GameObject*> scratchHazards;
     std::vector<GameObject*> scratchSpecials;
-
-    // Own "touching rings" lists for the two fake players.
-    cocos2d::CCArray* ringsFake1 = nullptr;
-    cocos2d::CCArray* ringsFake2 = nullptr;
 
     // Saved activation flags of objects the fake player touched, restored
     // after each line so the real level never sees them change.

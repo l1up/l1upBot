@@ -280,12 +280,23 @@ namespace {
         return "cube";
     }
 
+    // The level owns the simulated players too and deletes them when it goes. If
+    // it's already gone they stay: deleting one reaches into its level.
+    void letGo(PlayerObject*& fake) {
+        if (fake && fake->getParent()) {
+            if (fake->m_touchingRings) fake->m_touchingRings->removeAllObjects();
+            fake->m_dashRing = nullptr; // may be one of the copies
+            fake->release();
+        }
+        fake = nullptr;
+    }
+
     void resetSimState() {
         if (t.trajectoryNode())
             t.trajectoryNode()->clear();
 
-        t.fakePlayer1 = nullptr;
-        t.fakePlayer2 = nullptr;
+        letGo(t.fakePlayer1);
+        letGo(t.fakePlayer2);
         t.idle = {};
         t.line = &t.idle;
         t.pair[0] = nullptr;
@@ -321,10 +332,6 @@ namespace {
         t.ripples.clear();
         t.watchRipples = false;
         t.swallowed.clear();
-
-        // Let go of the rings the fake players were holding.
-        if (t.ringsFake1) t.ringsFake1->removeAllObjects();
-        if (t.ringsFake2) t.ringsFake2->removeAllObjects();
     }
 
 }
@@ -475,14 +482,8 @@ float ShowTrajectory::tickDelta(PlayLayer* pl) {
     return 60.f / Global::getTPS() * warp;
 }
 
-void ShowTrajectory::ownTouchingRings(PlayerObject* fake, PlayerObject* real) {
-    cocos2d::CCArray*& own = fake == t.fakePlayer1 ? t.ringsFake1 : t.ringsFake2;
-
-    if (!own) {
-        own = cocos2d::CCArray::create();
-        own->retain();
-    }
-
+void ShowTrajectory::copyTouchingRings(PlayerObject* fake, PlayerObject* real) {
+    auto* own = fake->m_touchingRings;
     own->removeAllObjects();
 
     if (auto* rings = real->m_touchingRings) {
@@ -491,8 +492,6 @@ void ShowTrajectory::ownTouchingRings(PlayerObject* fake, PlayerObject* real) {
             if (auto* copy = ringCopy(ring)) own->addObject(copy);
         }
     }
-
-    fake->m_touchingRings = own;
 }
 
 RingObject* ShowTrajectory::ringCopy(RingObject* ring) {
@@ -713,21 +712,8 @@ void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inv
         fakePlayer->m_potentialSlopeMap.clear();
         fakePlayer->m_rotateObjectsRelated.clear();
 
-        // It also copies pointers to things that belong to the real player.
-        auto* logTop = fakePlayer->m_collisionLogTop;
-        auto* logBottom = fakePlayer->m_collisionLogBottom;
-        auto* logLeft = fakePlayer->m_collisionLogLeft;
-        auto* logRight = fakePlayer->m_collisionLogRight;
-        auto* particles = fakePlayer->m_particleSystems;
-
         PlayerPracticeFixes::applyData(fakePlayer, *line->data, false, true);
-
-        fakePlayer->m_collisionLogTop = logTop;
-        fakePlayer->m_collisionLogBottom = logBottom;
-        fakePlayer->m_collisionLogLeft = logLeft;
-        fakePlayer->m_collisionLogRight = logRight;
-        fakePlayer->m_particleSystems = particles;
-        ownTouchingRings(fakePlayer, realPlayer);
+        copyTouchingRings(fakePlayer, realPlayer);
 
         // Same size as the real player (mini, gamemode size), otherwise the line
         // collides and the hitbox is drawn as a full-size cube.
@@ -1617,6 +1603,12 @@ class $modify(PlayLayer) {
         t.fakePlayer2->setPosition({ 0, 105 });
         t.fakePlayer2->setVisible(false);
         m_objectLayer->addChild(t.fakePlayer2);
+
+        for (auto* fake : { t.fakePlayer1, t.fakePlayer2 }) {
+            if (fake->m_touchingRings) continue;
+            fake->m_touchingRings = cocos2d::CCArray::create();
+            fake->m_touchingRings->retain();
+        }
 
         m_objectLayer->addChild(t.trajectoryNode(), 500);
     }
