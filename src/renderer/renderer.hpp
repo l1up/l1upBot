@@ -60,6 +60,9 @@ public:
     AudioCapture capture;
     bool audioBegun = false;
     double audioClock = 0.0;
+    char const* audioEnd = "";                                  // why that attempt ended
+    int restartTries = 0;                                       // of the end screen
+    std::chrono::steady_clock::time_point lastRestartTry = {};
 
     MyRenderTexture renderer;
     ffmpeg::events::Recorder ffmpeg;
@@ -87,7 +90,8 @@ public:
     void stop(int frame = 0);
     bool macroFinished();
     void handleDeadRecording(PlayLayer* pl, int frame, float dt);
-    void stopAudio();
+    void stopAudio(char const* why = "it was stopped by hand");
+    bool deathRecorded(); // the macro has a death right here
     void alignAudio(PlayLayer* pl);
 
     void handleRecording(PlayLayer* pl, int frame);

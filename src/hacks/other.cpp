@@ -31,8 +31,11 @@ class $modify(PlayLayer) {
     void destroyPlayer(PlayerObject * p0, GameObject * p1) {
         PlayLayer::destroyPlayer(p0, p1);
 
-        if ((p0 == m_player1 || p0 == m_player2) && getActionByTag(16) && Global::get().renderer.recordingAudio)
-            Global::get().renderer.stopAudio();
+        // A death the macro doesn't have. The recorded ones are part of the video, and
+        // so is anything before the audio's own attempt.
+        auto& r = Global::get().renderer;
+        if ((p0 == m_player1 || p0 == m_player2) && getActionByTag(16) && r.recordingAudio && r.startedAudio && !r.deathRecorded())
+            r.stopAudio("the player died");
     }
 
     void showNewBest(bool po, int p1, int p2, bool p3, bool p4, bool p5) {

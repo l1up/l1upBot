@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <vector>
 
 // Records what the game plays, straight from FMOD's mixer. No file is involved, so
@@ -20,7 +21,9 @@ public:
     bool start(FMOD::System* system) {
         stop();
         clear();
-        if (!system) return false;
+        m_calls = 0;
+        m_problem.clear();
+        if (!system) return failed("no sound system", FMOD_OK);
 
         if (system->getSoftwareFormat(&m_rate, nullptr, nullptr) != FMOD_OK || m_rate <= 0) m_rate = sampleRate;
 
@@ -34,16 +37,22 @@ public:
         description.read = &AudioCapture::read;
 
         FMOD::ChannelGroup* master = nullptr;
-        if (system->getMasterChannelGroup(&master) != FMOD_OK || !master) return false;
-        if (system->createDSP(&description, &m_dsp) != FMOD_OK || !m_dsp) return false;
+        FMOD_RESULT result = system->getMasterChannelGroup(&master);
+        if (result != FMOD_OK || !master) return failed("getMasterChannelGroup", result);
+
+        result = system->createDSP(&description, &m_dsp);
+        if (result != FMOD_OK || !m_dsp) return failed("createDSP", result);
 
         s_current = this;
         // The head is the last thing the sound goes through.
-        if (master->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, m_dsp) != FMOD_OK) {
+        result = master->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, m_dsp);
+        if (result != FMOD_OK) {
             stop();
-            return false;
+            return failed("addDSP", result);
         }
 
+        m_dsp->setActive(true);
+        m_dsp->setBypass(false);
         m_master = master;
         return true;
     }
@@ -57,10 +66,17 @@ public:
         s_current = nullptr;
     }
 
+    // Why it couldn't start, empty if it could.
+    std::string const& problem() const { return m_problem; }
+    // How often FMOD handed over sound since the start, and the loudest it got.
+    int calls() const { return m_calls; }
+    int peak() const { return m_peak; }
+
     // Forgets everything so far: the recording starts now.
     void clear() {
         std::lock_guard guard(m_lock);
         m_blocks.clear();
+        m_peak = 0;
     }
 
     // The recording as stereo at 44100 Hz, cut or filled up to `seconds`. Empty if
@@ -120,6 +136,11 @@ public:
 
 private:
 
+    bool failed(char const* what, FMOD_RESULT result) {
+        m_problem = fmt::format("{}, error {}", what, static_cast<int>(result));
+        return false;
+    }
+
     static std::vector<int16_t> resampled(std::vector<int16_t> const& in, int rate) {
         size_t moments = in.size() / 2;
         if (moments < 2) return in;
@@ -152,6 +173,9 @@ private:
             return static_cast<int16_t>(std::lround(std::clamp(value, -1.f, 1.f) * 32767.f));
         };
 
+        self->m_calls++;
+        int peak = 0;
+
         std::vector<int16_t> block(static_cast<size_t>(length) * 2);
         for (unsigned int i = 0; i < length; i++) {
             float const* moment = in + static_cast<size_t>(i) * inChannels;
@@ -159,9 +183,11 @@ private:
             float right = inChannels > 1 ? moment[1] : left;
             block[i * 2] = sample(left);
             block[i * 2 + 1] = sample(right);
+            peak = std::max({ peak, std::abs(static_cast<int>(block[i * 2])), std::abs(static_cast<int>(block[i * 2 + 1])) });
         }
 
         std::lock_guard guard(self->m_lock);
+        if (peak > self->m_peak) self->m_peak = peak;
         self->m_blocks.push_back(std::move(block));
         return FMOD_OK;
     }
@@ -173,4 +199,7 @@ private:
     FMOD::DSP* m_dsp = nullptr;
     FMOD::ChannelGroup* m_master = nullptr;
     int m_rate = sampleRate;
+    std::string m_problem;
+    std::atomic<int> m_calls = 0;
+    std::atomic<int> m_peak = 0;
 };

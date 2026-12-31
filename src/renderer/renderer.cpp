@@ -47,6 +47,17 @@ class $modify(CCCircleWave) {
 
 class $modify(PlayLayer) {
 
+    // The end screen leaves without the pause menu.
+    void onQuit() {
+        PlayLayer::onQuit();
+
+        Loader::get()->queueInMainThread([] {
+            auto& r = Global::get().renderer;
+            if (r.recording) r.stop();
+            if (r.recordingAudio) r.stopAudio("the level was closed");
+        });
+    }
+
     void showCompleteText() {
         PlayLayer::showCompleteText();
         if (!Global::get().renderer.recording) return;
@@ -123,7 +134,7 @@ class $modify(GJBaseGameLayer) {
             g.renderer.alignAudio(pl);
 
             if (dead && !g.renderer.dontRecordAudio && g.renderer.macroFinished())
-                return g.renderer.stopAudio();
+                return g.renderer.stopAudio("the player died");
 
             if (frame % step == 0)
                 return g.renderer.handleAudioRecording(pl, frame);
@@ -177,6 +188,28 @@ namespace {
 
     bool between(int value, int min, int max) {
         return value >= min && value <= max;
+    }
+
+    // Where the level's song is, empty if it isn't anywhere.
+    std::filesystem::path findSong(GJGameLevel* level) {
+        std::string name = level->getAudioFileName();
+        std::string full = cocos2d::CCFileUtils::sharedFileUtils()->fullPathForFilename(name.c_str(), false);
+
+        // The game's own songs are only found by their full path, downloaded ones
+        // can come as either.
+        for (auto const& candidate : { full, name }) {
+            if (candidate.empty()) continue;
+
+            std::error_code ec;
+            std::filesystem::path path = Utils::toPath(candidate);
+            if (!std::filesystem::is_regular_file(path, ec)) continue;
+
+            auto whole = std::filesystem::absolute(path, ec);
+            return ec ? path : whole;
+        }
+
+        log::warn("Render: song {} not found, looked for \"{}\" and \"{}\"", level->m_songID, full, name);
+        return {};
     }
 
 }
@@ -337,9 +370,14 @@ void Renderer::start() {
     if (Global::get().state != state::playing && !Global::get().macro.inputs.empty())
         Macro::togglePlaying();
 
-    std::string songFile = pl->m_level->getAudioFileName();
-    if (pl->m_level->m_songID == 0)
-        songFile = cocos2d::CCFileUtils::sharedFileUtils()->fullPathForFilename(songFile.c_str(), false);
+    std::filesystem::path songFile = findSong(pl->m_level);
+    if (audioMode == AudioMode::Song && songFile.empty() && !usingApi) {
+        audioMode = AudioMode::Record;
+        Notification::create("Song file not found, the game's audio will be recorded", NotificationIcon::Warning)->show();
+    }
+
+    audioEnd = "";
+    log::info("Render: starting with {}, audio mode {}, song \"{}\"", usingApi ? "FFmpeg API" : "ffmpeg.exe", audioMode, Utils::toUtf8(songFile));
 
     float songOffset = pl->m_levelSettings->m_songOffset + (fmod->m_musicOffset / 1000.f) + (levelStartFrame / Global::getTPS());
     bool fadeIn = pl->m_levelSettings->m_fadeIn;
@@ -505,13 +543,43 @@ void Renderer::start() {
         std::vector<int16_t> recorded;
         if (audioMode == AudioMode::Record) recorded = capture.take(totalTime);
 
-        log::info("Render: {} frames, {:.2f}s, audio mode {}, {:.2f}s of audio recorded", frames, totalTime, audioMode, recorded.size() / 2.0 / AudioCapture::sampleRate);
+        log::info("Render: {} frames, {:.2f}s, audio mode {}, {:.2f}s of audio recorded in {} parts, loudest {}, ended because {}",
+            frames, totalTime, audioMode, recorded.size() / 2.0 / AudioCapture::sampleRate, capture.calls(), capture.peak(), *audioEnd ? audioEnd : "-");
 
         bool noAudio = audioMode == AudioMode::Off || (SFXVolume == 0.f && musicVolume == 0.f);
 
-        if (noAudio || (audioMode == AudioMode::Song && !std::filesystem::exists(songFile)) || (audioMode == AudioMode::Record && recorded.empty())) {
+        // What went wrong with recording the game's audio, if anything.
+        std::string problem;
+        if (!noAudio && audioMode == AudioMode::Record) {
+            if (!startedAudio)
+                problem = fmt::format("the level never started again for it, {}", audioEnd);
+            else if (!capture.problem().empty())
+                problem = "FMOD refused: " + capture.problem();
+            else if (capture.calls() == 0)
+                problem = "the game's mixer sent nothing";
+            else if (recorded.empty())
+                problem = fmt::format("it ended right away, {}", audioEnd);
+            else if (capture.peak() == 0)
+                problem = "the game was silent";
+        }
+
+        if (!problem.empty()) {
+            log::error("Render: the audio wasn't recorded: {}", problem);
+
+            // Better the song alone than nothing. FFmpeg API can't start it at an offset.
+            if (!usingApi && musicVolume > 0.f && !songFile.empty()) {
+                audioMode = AudioMode::Song;
+                Loader::get()->queueInMainThread([problem] {
+                    FLAlertLayer::create("Warning", "The game's audio <cr>couldn't be recorded</c>, so the render only has the <cl>song</c>.\nReason: " + problem + ".", "Ok")->show();
+                });
+            }
+        }
+
+        bool songMissing = audioMode == AudioMode::Song && songFile.empty();
+
+        if (noAudio || songMissing || (audioMode == AudioMode::Record && !problem.empty())) {
             if (!noAudio) {
-                std::string message = audioMode == AudioMode::Song ? "Song File not found." : "No audio could be recorded.";
+                std::string message = songMissing ? "Song File not found." : "No audio could be recorded: " + problem + ".";
                 Loader::get()->queueInMainThread([message] {
                     FLAlertLayer::create("Error", message, "Ok")->show();
                 });
@@ -613,17 +681,17 @@ void Renderer::start() {
                 std::string volume = audioMode == AudioMode::Song ? fmt::format(",volume={:.2f}", musicVolume) : "";
 
                 command = fmt::format(
-                    "\"{}\" -y -ss {} -i \"{}\" -i \"{}\" -t {} -c:v copy {} -filter:a \"adelay=0|0{}{}{}\" \"{}\"",
+                    "\"{}\" -y -ss {} -i \"{}\" -i \"{}\" -map 1:v:0 -map 0:a:0 -t {} -c:v copy {} -filter:a \"adelay=0|0{}{}{}\" \"{}\"",
                     ffmpegPath,
                     offset,
-                    file,
+                    Utils::toUtf8(file),
                     path,
                     totalTime,
                     extraAudioArgs,
                     fadeInString,
                     fadeOutString,
                     volume,
-                    tempPath
+                    Utils::toUtf8(tempPath)
                 );
 
                 log::info("Executing (Audio): {}", command);
@@ -692,6 +760,8 @@ void Renderer::stop(int frame) {
     if (audioMode == AudioMode::Record) {
         recordingAudio = true;
         dontRecordAudio = true;
+        restartTries = 0;
+        lastRestartTry = {};
         Notification::create("Recording Audio...", NotificationIcon::Loading)->show();
     }
 
@@ -916,7 +986,7 @@ bool Renderer::tryPause() {
 
     if (pauseAttempts > 5) {
         pauseAttempts = 0;
-        stopAudio();
+        stopAudio("the level was paused");
         return true;
     }
 
@@ -928,18 +998,22 @@ void Renderer::startAudio(PlayLayer* pl) {
     if (dontRecordAudio) return;
 
     if (pl->m_levelEndAnimationStarted && endLevelLayer != nullptr) {
-        #ifdef GEODE_IS_WINDOWS
-        CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, true, false, 0);
-        CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, false, false, 0);
-        #else
-        // No keyboard there. The screen takes a moment to go away.
-        static std::chrono::steady_clock::time_point lastTry;
+        // The screen takes a moment to go away.
         auto now = std::chrono::steady_clock::now();
-        if (now - lastTry > std::chrono::milliseconds(500)) {
-            lastTry = now;
-            endLevelLayer->onReplay(nullptr);
+        if (now - lastRestartTry < std::chrono::milliseconds(500)) return;
+        lastRestartTry = now;
+        restartTries++;
+
+        #ifdef GEODE_IS_WINDOWS
+        if (restartTries <= 3) {
+            CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, true, false, 0);
+            CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, false, false, 0);
+            return;
         }
         #endif
+
+        // No keyboard, or nothing listens to it: press the button itself.
+        endLevelLayer->onReplay(nullptr);
     }
     else if (!pl->m_levelEndAnimationStarted) {
 
@@ -955,8 +1029,11 @@ void Renderer::startAudio(PlayLayer* pl) {
 
         audioBegun = false;
         audioClock = 0.0;
+        timeAfter = 0.f;
         if (!capture.start(fmod->m_system))
-            log::error("Couldn't start recording the game's audio");
+            log::error("Couldn't start recording the game's audio: {}", capture.problem());
+        else
+            log::info("Render: recording the audio, end screen restarted in {} tries", restartTries);
 
         startedAudio = true;
         pauseAttempts = 0;
@@ -979,8 +1056,17 @@ void Renderer::alignAudio(PlayLayer* pl) {
     audioBegun = now > 0.0;
 }
 
-void Renderer::stopAudio() {
+// A frame or two off is still the same death.
+bool Renderer::deathRecorded() {
+    auto& g = Global::get();
+    int frame = Global::getCurrentFrame() + g.deathOffset;
+    return std::ranges::any_of(g.macro.deaths, [frame](int death) { return std::abs(death - frame) <= 2; });
+}
+
+void Renderer::stopAudio(char const* why) {
     capture.stop();
+    audioEnd = why;
+    log::info("Render: audio attempt over, {}", why);
 
     // Not changed yet if it never got to start.
     if (startedAudio) {
@@ -1002,12 +1088,15 @@ void Renderer::handleAudioRecording(PlayLayer* pl, int frame) {
 	fmod->m_backgroundMusicChannel->setVolume(musicVolume);
 
     if (!pl) {
-        g.renderer.stopAudio();
+        g.renderer.stopAudio("the level was closed");
         return;
     }
 
+    // The attempt has to run before it can be over.
+    if (!audioBegun) return;
+
     if (finishFrame != 0 && frame + g.deathOffset >= finishFrame) {
-        g.renderer.stopAudio();
+        g.renderer.stopAudio("the video ends here");
         return;
     }
 
@@ -1017,5 +1106,5 @@ void Renderer::handleAudioRecording(PlayLayer* pl, int frame) {
             timeAfter += dt;
     }
     else
-        g.renderer.stopAudio();
+        g.renderer.stopAudio("the level was completed");
 }
