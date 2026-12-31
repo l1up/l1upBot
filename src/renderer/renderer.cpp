@@ -120,6 +120,8 @@ class $modify(GJBaseGameLayer) {
         }
 
         if (g.renderer.recordingAudio) {
+            g.renderer.alignAudio(pl);
+
             if (dead && !g.renderer.dontRecordAudio && g.renderer.macroFinished())
                 return g.renderer.stopAudio();
 
@@ -445,6 +447,7 @@ void Renderer::start() {
 
         // Trades places with currentFrame, so no frame is copied.
         std::vector<uint8_t> frame(static_cast<size_t>(width) * height * 3);
+        size_t frames = 0;
 
         while (true) {
             {
@@ -461,6 +464,7 @@ void Renderer::start() {
                 frameHasData = false;
             }
             frameSignal.notify_all();
+            frames++;
 
             if (usingApi) {
                 auto res = ffmpeg.writeFrame(frame);
@@ -495,10 +499,21 @@ void Renderer::start() {
         });
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-        if ((SFXVolume == 0.f && musicVolume == 0.f) || audioMode == AudioMode::Off || (audioMode == AudioMode::Song && !std::filesystem::exists(songFile)) || (audioMode == AudioMode::Record && !std::filesystem::exists("fmodoutput.wav"))) {
-            if (audioMode != AudioMode::Off) {
-                Loader::get()->queueInMainThread([] {
-                    FLAlertLayer::create("Error", "Song File not found.", "Ok")->show();
+        // As long as the video, whatever happened to the level's clock in it.
+        double totalTime = static_cast<double>(frames) / fps;
+
+        std::vector<int16_t> recorded;
+        if (audioMode == AudioMode::Record) recorded = capture.take(totalTime);
+
+        log::info("Render: {} frames, {:.2f}s, audio mode {}, {:.2f}s of audio recorded", frames, totalTime, audioMode, recorded.size() / 2.0 / AudioCapture::sampleRate);
+
+        bool noAudio = audioMode == AudioMode::Off || (SFXVolume == 0.f && musicVolume == 0.f);
+
+        if (noAudio || (audioMode == AudioMode::Song && !std::filesystem::exists(songFile)) || (audioMode == AudioMode::Record && recorded.empty())) {
+            if (!noAudio) {
+                std::string message = audioMode == AudioMode::Song ? "Song File not found." : "No audio could be recorded.";
+                Loader::get()->queueInMainThread([message] {
+                    FLAlertLayer::create("Error", message, "Ok")->show();
                 });
 
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -519,12 +534,26 @@ void Renderer::start() {
         std::filesystem::path tempPath = videoPath.parent_path() / Utils::toPath("temp_" + Utils::toUtf8(videoPath.filename()));
         std::filesystem::path tempPathAudio = Utils::toStd(Mod::get()->getSaveDir() / "temp_audio_file.wav");
 
+        auto saveRecording = [&] {
+            return utils::file::writeBinary(Utils::fromStd(tempPathAudio), AudioCapture::toWav(recorded)).isOk();
+        };
+
         if (usingApi) {
-            std::string file = audioMode == AudioMode::Song ? songFile : "fmodoutput.wav";
-            auto res = ffmpeg::events::AudioMixer::mixVideoAudio(videoPath, file, tempPath);
+            auto res = ffmpeg::events::AudioMixer::mixVideoRaw(videoPath, AudioCapture::toFloat(recorded), tempPath);
+
+            if (res.isErr() && saveRecording()) {
+                log::warn("FFmpeg API couldn't add the audio ({}), trying it as a file", res.unwrapErr());
+                res = ffmpeg::events::AudioMixer::mixVideoAudio(videoPath, tempPathAudio, tempPath);
+            }
+
             if (res.isErr()) {
-                Loader::get()->queueInMainThread([] {
-                    FLAlertLayer::create("Error", "FFmpeg failed to add audio: ", "Ok")->show();
+                std::error_code ec;
+                std::filesystem::remove(tempPath, ec);
+                std::filesystem::remove(tempPathAudio, ec);
+
+                std::string message = fmt::format("The video was saved, but FFmpeg API couldn't add the audio: {}", res.unwrapErr());
+                Loader::get()->queueInMainThread([message] {
+                    FLAlertLayer::create("Error", message, "Ok")->show();
                 });
                 return;
             }
@@ -532,7 +561,6 @@ void Renderer::start() {
         else {
             #ifdef GEODE_IS_WINDOWS
 
-            double totalTime = lastFrame_t;
             if (fadeOutTime > totalTime) fadeOutTime = totalTime / 2;
             float fadeOutStart = totalTime - fadeOutTime;
 
@@ -554,12 +582,7 @@ void Renderer::start() {
             }
 
             if (audioMode == AudioMode::Record) {
-                command = fmt::format("\"{}\" -i \"fmodoutput.wav\" -acodec pcm_s16le -ar 44100 -ac 2 \"{}\"",
-                    ffmpegPath, tempPathAudio
-                );
-
-                process = subprocess::Popen(command);  // Fix ffmpeg not reading it
-                if (process.close()) {
+                if (!saveRecording()) {
                     Loader::get()->queueInMainThread([] {
                         FLAlertLayer::create("Error", "There was an error adding the song. ID: 140", "Ok")->show();
                     });
@@ -582,14 +605,14 @@ void Renderer::start() {
                     );
 
                 std::filesystem::path file = audioMode == AudioMode::Song ? songFile : tempPathAudio;
-                float offset = audioMode == AudioMode::Song ? songOffset : (isPlatformer ? 0.28f : 0.f);
+                float offset = audioMode == AudioMode::Song ? songOffset : 0.f;
 
                 if (!extraAudioArgs.empty()) extraAudioArgs += " ";
 
                 std::string volume = audioMode == AudioMode::Song ? fmt::format(",volume={:.2f}", musicVolume) : "";
 
                 command = fmt::format(
-                    "\"{}\" -y -ss {} -i \"{}\" -i \"{}\" -t {} -c:v copy {} -filter:a \"[1:a]adelay=0|0{}{}{}\" \"{}\"",
+                    "\"{}\" -y -ss {} -i \"{}\" -i \"{}\" -t {} -c:v copy {} -filter:a \"adelay=0|0{}{}{}\" \"{}\"",
                     ffmpegPath,
                     offset,
                     file,
@@ -629,10 +652,6 @@ void Renderer::start() {
         std::filesystem::remove(tempPathAudio, ec);
         if (ec) log::warn("Failed to remove temp audio file.");
 
-        ec.clear();
-        std::filesystem::remove("fmodoutput.wav", ec);
-        if (ec) log::warn("Failed to remove fmod audio file.");
-
         Loader::get()->queueInMainThread([] {
             Notification::create("Render Saved With Audio", NotificationIcon::Success)->show();
         });
@@ -647,7 +666,8 @@ void Renderer::stop(int frame) {
     recording = false;
     timeAfter = 0.f;
 
-    if (usingApi) audioMode = AudioMode::Off;
+    // FFmpeg API can't start a song at an offset or change its volume.
+    if (usingApi && audioMode == AudioMode::Song) audioMode = AudioMode::Off;
 
     if (PlayLayer* pl = PlayLayer::get()) {
 
@@ -907,27 +927,36 @@ void Renderer::startAudio(PlayLayer* pl) {
     if (dontRecordAudio) return;
 
     if (pl->m_levelEndAnimationStarted && endLevelLayer != nullptr) {
+        #ifdef GEODE_IS_WINDOWS
         CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, true, false, 0);
         CCKeyboardDispatcher::get()->dispatchKeyboardMSG(enumKeyCodes::KEY_Space, false, false, 0);
+        #else
+        // No keyboard there. The screen takes a moment to go away.
+        static std::chrono::steady_clock::time_point lastTry;
+        auto now = std::chrono::steady_clock::now();
+        if (now - lastTry > std::chrono::milliseconds(500)) {
+            lastTry = now;
+            endLevelLayer->onReplay(nullptr);
+        }
+        #endif
     }
     else if (!pl->m_levelEndAnimationStarted) {
-
-        if (!pl->m_isPaused)
-            pl->pauseGame(false);
 
         if (Global::get().state != state::playing)
             Macro::togglePlaying();
 
-        Global::get().restart = true;
-
-        if (PauseLayer* layer = Global::getPauseLayer())
-            layer->onResume(nullptr);
+        // Stopped by hand in the middle of the level, the macro is still playing.
+        pl->resetLevelFromStart();
 
         auto fmod = FMODAudioEngine::sharedEngine();
         fmod->m_globalChannel->getVolume(&ogSFXVol);
         fmod->m_backgroundMusicChannel->getVolume(&ogMusicVol);
 
-        FMODAudioEngine::sharedEngine()->m_system->setOutput(FMOD_OUTPUTTYPE_WAVWRITER);
+        audioBegun = false;
+        audioClock = 0.0;
+        if (!capture.start(fmod->m_system))
+            log::error("Couldn't start recording the game's audio");
+
         startedAudio = true;
         pauseAttempts = 0;
         if (CCNode* lbl = pl->getChildByID("recording-audio-label"_spr))
@@ -935,11 +964,29 @@ void Renderer::startAudio(PlayLayer* pl) {
     }
 }
 
+// Drops the sound from before the attempt's clock runs (all of it, when the level
+// restarts). Recorded deaths restart it too, but those belong to the video.
+void Renderer::alignAudio(PlayLayer* pl) {
+    auto& g = Global::get();
+    double now = pl->m_gameState.m_levelTime;
+    bool restarted = now < audioClock && g.deathOffset == 0 && g.currentDeath == 0;
+    audioClock = now;
+
+    if (audioBegun && !restarted) return;
+
+    capture.clear();
+    audioBegun = now > 0.0;
+}
+
 void Renderer::stopAudio() {
-    FMODAudioEngine::sharedEngine()->m_system->setOutput(FMOD_OUTPUTTYPE_AUTODETECT);
-    auto fmod = FMODAudioEngine::sharedEngine();
-	fmod->m_globalChannel->setVolume(ogSFXVol);
-	fmod->m_backgroundMusicChannel->setVolume(ogMusicVol);
+    capture.stop();
+
+    // Not changed yet if it never got to start.
+    if (startedAudio) {
+        auto fmod = FMODAudioEngine::sharedEngine();
+        fmod->m_globalChannel->setVolume(ogSFXVol);
+        fmod->m_backgroundMusicChannel->setVolume(ogMusicVol);
+    }
 
     recordingAudio = false;
     if (PlayLayer* pl = PlayLayer::get())

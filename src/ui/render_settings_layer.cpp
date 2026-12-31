@@ -1,15 +1,6 @@
 #include "render_settings_layer.hpp"
 #include "record_layer.hpp"
 
-#include <Geode/modify/SliderTouchLogic.hpp>
-
-class $modify(SliderTouchLogic) {
-    bool ccTouchBegan(cocos2d::CCTouch* v1, cocos2d::CCEvent* v2) {
-        if (std::string_view(m_slider->getID()) == "disabled-slider"_spr) return false;
-        return SliderTouchLogic::ccTouchBegan(v1, v2);
-    }
-};
-
 void RenderSettingsLayer::textChanged(CCTextInputNode* node) {
 
     if (secondsInput->getString() != "" && node == secondsInput) {
@@ -273,8 +264,6 @@ bool RenderSettingsLayer::setup() {
     lbl->setOpacity(200);
     lbl->setScale(0.325);
     menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
 
     recordAudioToggle = CCMenuItemToggler::create(
         CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
@@ -282,7 +271,7 @@ bool RenderSettingsLayer::setup() {
         this, menu_selector(RecordLayer::toggleSetting));
     recordAudioToggle->setPosition(ccp(0, -58));
     recordAudioToggle->setScale(0.555);
-    if (!usingApi) recordAudioToggle->toggle(mod->getSavedValue<bool>("render_record_audio"));
+    recordAudioToggle->toggle(mod->getSavedValue<bool>("render_record_audio"));
     recordAudioToggle->setID("render_record_audio");
     menu->addChild(recordAudioToggle);
 
@@ -407,8 +396,6 @@ bool RenderSettingsLayer::setup() {
     lbl->setScale(0.475f);
     lbl->setPosition({188, 42});
     menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
 
     sfxSlider = Slider::create(
 		this,
@@ -425,8 +412,6 @@ bool RenderSettingsLayer::setup() {
     lbl->setScale(0.475f);
     lbl->setPosition({188, 87});
     menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
 
     musicSlider = Slider::create(
 		this,
@@ -486,21 +471,7 @@ bool RenderSettingsLayer::setup() {
 
         onlySongToggle->setCascadeOpacityEnabled(true);
         onlySongToggle->setEnabled(false);
-        recordAudioToggle->setCascadeOpacityEnabled(true);
-        recordAudioToggle->setEnabled(false);
-
         onlySongToggle->setOpacity(100);
-        recordAudioToggle->setOpacity(100);
-
-        sfxSlider->setID("disabled-slider"_spr);
-        musicSlider->setID("disabled-slider"_spr);
-
-        sfxSlider->m_sliderBar->setOpacity(100);
-        sfxSlider->m_groove->setOpacity(100);
-        sfxSlider->m_touchLogic->setOpacity(100);
-        musicSlider->m_sliderBar->setOpacity(100);
-        musicSlider->m_groove->setOpacity(100);
-        musicSlider->m_touchLogic->setOpacity(100);
     }
 
     return true;

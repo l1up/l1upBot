@@ -1,5 +1,6 @@
 #include "../includes.hpp"
 #include "ffmpeg_api.hpp"
+#include "audio_capture.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -54,6 +55,12 @@ public:
     bool withMacro = false;
     int pauseAttempts = 0;
 
+    // The audio is recorded in a second attempt. It starts counting with the
+    // level's clock, like the video.
+    AudioCapture capture;
+    bool audioBegun = false;
+    double audioClock = 0.0;
+
     MyRenderTexture renderer;
     ffmpeg::events::Recorder ffmpeg;
     std::vector<uint8_t> currentFrame;
@@ -81,6 +88,7 @@ public:
     bool macroFinished();
     void handleDeadRecording(PlayLayer* pl, int frame, float dt);
     void stopAudio();
+    void alignAudio(PlayLayer* pl);
 
     void handleRecording(PlayLayer* pl, int frame);
     void handleAudioRecording(PlayLayer* pl, int frame);

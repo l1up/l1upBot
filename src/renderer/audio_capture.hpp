@@ -1,0 +1,175 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+// Records what the game plays, straight from FMOD's mixer. No file is involved, so
+// it works the same everywhere and nothing goes silent meanwhile.
+class AudioCapture {
+public:
+
+    static constexpr int sampleRate = 44100;
+
+    bool start(FMOD::System* system) {
+        stop();
+        clear();
+        if (!system) return false;
+
+        if (system->getSoftwareFormat(&m_rate, nullptr, nullptr) != FMOD_OK || m_rate <= 0) m_rate = sampleRate;
+
+        FMOD_DSP_DESCRIPTION description = {};
+        description.pluginsdkversion = FMOD_PLUGIN_SDK_VERSION;
+        std::strncpy(description.name, "l1upBot capture", sizeof(description.name) - 1);
+        description.version = 1;
+        description.numinputbuffers = 1;
+        description.numoutputbuffers = 1;
+        description.read = &AudioCapture::read;
+
+        FMOD::ChannelGroup* master = nullptr;
+        if (system->getMasterChannelGroup(&master) != FMOD_OK || !master) return false;
+        if (system->createDSP(&description, &m_dsp) != FMOD_OK || !m_dsp) return false;
+
+        s_current = this;
+        // The head is the last thing the sound goes through.
+        if (master->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, m_dsp) != FMOD_OK) {
+            stop();
+            return false;
+        }
+
+        m_master = master;
+        return true;
+    }
+
+    // What was recorded stays until it's taken.
+    void stop() {
+        if (m_master && m_dsp) m_master->removeDSP(m_dsp);
+        if (m_dsp) m_dsp->release();
+        m_dsp = nullptr;
+        m_master = nullptr;
+        s_current = nullptr;
+    }
+
+    // Forgets everything so far: the recording starts now.
+    void clear() {
+        std::lock_guard guard(m_lock);
+        m_blocks.clear();
+    }
+
+    // The recording as stereo at 44100 Hz, cut or filled up to `seconds`. Empty if
+    // there is none.
+    std::vector<int16_t> take(double seconds) {
+        std::vector<std::vector<int16_t>> blocks;
+        {
+            std::lock_guard guard(m_lock);
+            blocks.swap(m_blocks);
+        }
+        if (blocks.empty() || !(seconds > 0.0)) return {};
+
+        std::vector<int16_t> all;
+        size_t total = 0;
+        for (auto const& block : blocks) total += block.size();
+        all.reserve(total);
+        for (auto& block : blocks) {
+            all.insert(all.end(), block.begin(), block.end());
+            block = {};
+        }
+
+        if (m_rate != sampleRate) all = resampled(all, m_rate);
+        all.resize(static_cast<size_t>(std::llround(seconds * sampleRate)) * 2, 0);
+        return all;
+    }
+
+    static std::vector<float> toFloat(std::vector<int16_t> const& samples) {
+        std::vector<float> out(samples.size());
+        std::transform(samples.begin(), samples.end(), out.begin(), [](int16_t s) { return s / 32768.f; });
+        return out;
+    }
+
+    static std::vector<uint8_t> toWav(std::vector<int16_t> const& samples) {
+        uint32_t bytes = static_cast<uint32_t>(samples.size() * sizeof(int16_t));
+        std::vector<uint8_t> out;
+        out.reserve(44 + bytes);
+
+        auto text = [&](char const* str) { out.insert(out.end(), str, str + 4); };
+        auto number = [&](uint32_t value, int size) {
+            for (int i = 0; i < size; i++) out.push_back(static_cast<uint8_t>(value >> (8 * i)));
+        };
+
+        text("RIFF"); number(36 + bytes, 4); text("WAVE");
+        text("fmt "); number(16, 4);
+        number(1, 2);                  // plain samples
+        number(2, 2);                  // stereo
+        number(sampleRate, 4);
+        number(sampleRate * 4, 4);     // bytes per second
+        number(4, 2);                  // bytes per moment
+        number(16, 2);                 // bits per sample
+        text("data"); number(bytes, 4);
+
+        auto const* data = reinterpret_cast<uint8_t const*>(samples.data());
+        out.insert(out.end(), data, data + bytes);
+        return out;
+    }
+
+private:
+
+    static std::vector<int16_t> resampled(std::vector<int16_t> const& in, int rate) {
+        size_t moments = in.size() / 2;
+        if (moments < 2) return in;
+
+        size_t count = static_cast<size_t>(static_cast<double>(moments) * sampleRate / rate);
+        std::vector<int16_t> out(count * 2);
+
+        for (size_t i = 0; i < count; i++) {
+            double at = static_cast<double>(i) * rate / sampleRate;
+            size_t first = std::min(static_cast<size_t>(at), moments - 2);
+            double part = std::min(at - static_cast<double>(first), 1.0);
+
+            for (size_t c = 0; c < 2; c++) {
+                double a = in[first * 2 + c], b = in[(first + 1) * 2 + c];
+                out[i * 2 + c] = static_cast<int16_t>(std::lround(a + (b - a) * part));
+            }
+        }
+        return out;
+    }
+
+    // Runs on FMOD's own thread for every bit of sound it mixes.
+    static FMOD_RESULT F_CALL read(FMOD_DSP_STATE*, float* in, float* out, unsigned int length, int inChannels, int* outChannels) {
+        if (outChannels) *outChannels = inChannels;
+        std::memcpy(out, in, sizeof(float) * length * inChannels);
+
+        AudioCapture* self = s_current;
+        if (!self || inChannels < 1) return FMOD_OK;
+
+        auto sample = [](float value) {
+            return static_cast<int16_t>(std::lround(std::clamp(value, -1.f, 1.f) * 32767.f));
+        };
+
+        std::vector<int16_t> block(static_cast<size_t>(length) * 2);
+        for (unsigned int i = 0; i < length; i++) {
+            float const* moment = in + static_cast<size_t>(i) * inChannels;
+            float left = moment[0];
+            float right = inChannels > 1 ? moment[1] : left;
+            block[i * 2] = sample(left);
+            block[i * 2 + 1] = sample(right);
+        }
+
+        std::lock_guard guard(self->m_lock);
+        self->m_blocks.push_back(std::move(block));
+        return FMOD_OK;
+    }
+
+    static inline std::atomic<AudioCapture*> s_current = nullptr;
+
+    std::mutex m_lock;
+    std::vector<std::vector<int16_t>> m_blocks;
+    FMOD::DSP* m_dsp = nullptr;
+    FMOD::ChannelGroup* m_master = nullptr;
+    int m_rate = sampleRate;
+};

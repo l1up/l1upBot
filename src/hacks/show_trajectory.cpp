@@ -381,9 +381,16 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
     t.trajectoryNode()->clear();
     t.debugSegments = 0;
 
-    // Both Sides adds the lines for walking the other way, which only exists in
-    // platformer levels. Anywhere else they would be the same lines again.
-    bool bothSides = g.trajectoryBothSides && pl->m_levelSettings->m_platformerMode;
+    // The first lines are what happens with the direction keys as they are. Both
+    // Sides adds walking to each side the player isn't going to already. That only
+    // exists in platformer levels.
+    std::vector<Walk> walks = { Walk::AsNow };
+    if (g.trajectoryBothSides && pl->m_levelSettings->m_platformerMode) {
+        bool left = pl->m_player1->m_holdingLeft;
+        bool right = pl->m_player1->m_holdingRight;
+        if (!left || right) walks.push_back(Walk::Left);
+        if (!right || left) walks.push_back(Walk::Right);
+    }
 
     // The state of each real player is saved once and shared by all its lines.
     bool dual = pl->m_gameState.m_isDualMode && pl->m_player2;
@@ -394,21 +401,21 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
         PlayerData data1 = PlayerPracticeFixes::saveData(pl->m_player1);
 
         if (!dual) {
-            for (int side = 0; side < (bothSides ? 2 : 1); side++) {
+            for (Walk walk : walks) {
                 for (bool hold : { true, false }) {
                     Line line;
                     line.fake = hold ? t.fakePlayer1 : t.fakePlayer2;
                     line.real = pl->m_player1;
                     line.data = &data1;
                     line.press = hold ? Press::Hold : Press::Release;
-                    simulate(pl, &line, nullptr, side == 1);
+                    simulate(pl, &line, nullptr, walk);
                 }
             }
         }
         else {
             PlayerData data2 = PlayerPracticeFixes::saveData(pl->m_player2);
 
-            auto both = [&](Press press1, Press press2, bool show1, bool show2, bool inverted) {
+            auto both = [&](Press press1, Press press2, bool show1, bool show2, Walk walk) {
                 Line line1;
                 line1.fake = t.fakePlayer1;
                 line1.real = pl->m_player1;
@@ -423,25 +430,23 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
                 line2.press = press2;
                 line2.draw = show2;
 
-                simulate(pl, &line1, &line2, inverted);
+                simulate(pl, &line1, &line2, walk);
             };
 
-            for (int side = 0; side < (bothSides ? 2 : 1); side++) {
-                bool inverted = side == 1;
-
+            for (Walk walk : walks) {
                 // One button for both icons, or one each.
                 if (!pl->m_levelSettings->m_twoPlayerMode) {
-                    both(Press::Hold, Press::Hold, draw1, draw2, inverted);
-                    both(Press::Release, Press::Release, draw1, draw2, inverted);
+                    both(Press::Hold, Press::Hold, draw1, draw2, walk);
+                    both(Press::Release, Press::Release, draw1, draw2, walk);
                     continue;
                 }
                 if (draw1) {
-                    both(Press::Hold, Press::Keep, true, false, inverted);
-                    both(Press::Release, Press::Keep, true, false, inverted);
+                    both(Press::Hold, Press::Keep, true, false, walk);
+                    both(Press::Release, Press::Keep, true, false, walk);
                 }
                 if (draw2) {
-                    both(Press::Keep, Press::Hold, false, true, inverted);
-                    both(Press::Keep, Press::Release, false, true, inverted);
+                    both(Press::Keep, Press::Hold, false, true, walk);
+                    both(Press::Keep, Press::Release, false, true, walk);
                 }
             }
 
@@ -686,7 +691,7 @@ void ShowTrajectory::checkReal(PlayerObject* real, const PlayerData& data, int n
     real->m_position = data.m_position;
 }
 
-void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inverted) {
+void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, Walk walk) {
     int length = std::clamp(t.length, 0, 5000);
 
     Line* lines[2] = { first, second };
@@ -714,6 +719,10 @@ void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inv
 
         PlayerPracticeFixes::applyData(fakePlayer, *line->data, false, true);
         copyTouchingRings(fakePlayer, realPlayer);
+
+        // Not part of the copy, and left over from the last line.
+        fakePlayer->m_holdingLeft = realPlayer->m_holdingLeft;
+        fakePlayer->m_holdingRight = realPlayer->m_holdingRight;
 
         // Same size as the real player (mini, gamemode size), otherwise the line
         // collides and the hitbox is drawn as a full-size cube.
@@ -797,10 +806,13 @@ void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inv
             if (fakePlayer->m_isDashing) fakePlayer->stopDashing();
         }
 
-        if (pl->m_levelSettings->m_platformerMode)
-            (inverted ? !line->real->m_isGoingLeft : line->real->m_isGoingLeft)
-                ? fakePlayer->pushButton(static_cast<PlayerButton>(2))
-                : fakePlayer->pushButton(static_cast<PlayerButton>(3));
+        if (walk != Walk::AsNow) {
+            fakePlayer->m_holdingLeft = false;
+            fakePlayer->m_holdingRight = false;
+            fakePlayer->m_holdingButtons[2] = false;
+            fakePlayer->m_holdingButtons[3] = false;
+            fakePlayer->pushButton(static_cast<PlayerButton>(walk == Walk::Left ? 2 : 3));
+        }
     }
 
     // Right after the click, before anyone moves.
@@ -817,6 +829,12 @@ void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inv
     cocos2d::CCPoint prevPos[2];
     bool finished[2] = { false, false };
     for (auto& batch : batches) batch.node = t.trajectoryNode();
+
+    // The click itself can move the player (a spider jumps to the other side):
+    // connect the line with where the player is.
+    for (int l = 0; l < count; l++)
+        if (length > 0 && lines[l]->draw && lines[l]->press == Press::Hold)
+            batches[l].add(lines[l]->beforeClick.position, lines[l]->fake->getPosition(), t.color1);
 
     for (int i = 0; i < length; i++) {
         // Only the lines that are shown matter for when to stop.

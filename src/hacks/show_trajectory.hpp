@@ -120,7 +120,10 @@ public:
 
     // Simulates the line, or in a dual both icons side by side: the game links
     // their gravity, so one can't be predicted without the other.
-    static void simulate(PlayLayer* pl, Line* first, Line* second, bool inverted);
+    // Platformer: with the direction keys as they are, or walking one way.
+    enum class Walk { AsNow, Left, Right };
+
+    static void simulate(PlayLayer* pl, Line* first, Line* second, Walk walk);
 
     // The other icon of a simulated dual, or nullptr.
     static PlayerObject* partnerOf(PlayerObject* fake);
