@@ -26,7 +26,8 @@ public:
 
         FMOD_DSP_DESCRIPTION description = {};
         description.pluginsdkversion = FMOD_PLUGIN_SDK_VERSION;
-        std::strncpy(description.name, "l1upBot capture", sizeof(description.name) - 1);
+        constexpr char name[] = "l1upBot capture";
+        std::copy(std::begin(name), std::end(name), description.name);
         description.version = 1;
         description.numinputbuffers = 1;
         description.numoutputbuffers = 1;

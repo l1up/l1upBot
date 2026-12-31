@@ -26,6 +26,7 @@
     #include "ffmpeg/render_settings.hpp"
     #include <Geode/Result.hpp>
     #include <filesystem>
+    #include <span>
     #include <string>
     #include <vector>
 
@@ -50,7 +51,8 @@
             static geode::Result<> mixVideoAudio(std::filesystem::path const&, std::filesystem::path const&, std::filesystem::path const&) {
                 return geode::Err("l1upBot was built without FFmpeg API support");
             }
-            static geode::Result<> mixVideoRaw(std::filesystem::path const&, std::vector<float> const&, std::filesystem::path const&) {
+            // A span like in the real header, so a call that doesn't fit it fails here too.
+            static geode::Result<> mixVideoRaw(std::filesystem::path const&, std::span<float>, std::filesystem::path const&) {
                 return geode::Err("l1upBot was built without FFmpeg API support");
             }
         };

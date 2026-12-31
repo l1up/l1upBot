@@ -539,7 +539,8 @@ void Renderer::start() {
         };
 
         if (usingApi) {
-            auto res = ffmpeg::events::AudioMixer::mixVideoRaw(videoPath, AudioCapture::toFloat(recorded), tempPath);
+            std::vector<float> samples = AudioCapture::toFloat(recorded); // the API only looks at it, so it has to stay
+            geode::Result<> res = ffmpeg::events::AudioMixer::mixVideoRaw(videoPath, samples, tempPath);
 
             if (res.isErr() && saveRecording()) {
                 log::warn("FFmpeg API couldn't add the audio ({}), trying it as a file", res.unwrapErr());
