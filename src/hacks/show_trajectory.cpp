@@ -194,64 +194,35 @@ namespace {
         }
     }
 
+    // Not from the level: its player pointers may be swapped (see LinkScope).
     bool isRealPlayer(PlayerObject* player) {
-        auto* pl = PlayLayer::get();
-        return pl && player && (player == pl->m_player1 || player == pl->m_player2);
+        return player && (player == t.realPlayers[0] || player == t.realPlayers[1]);
     }
 
-    // In a dual, a flip of one icon can flip the other one. The game asks for
-    // "the other player", which for anyone but player 1 is player 1: a simulated
-    // icon would flip the real one. While a simulated icon flips, the flip meant
-    // for the real player 1 goes to that icon's own partner instead (see the
-    // flipGravity hooks), and the game sees the partner's mode and gravity when
-    // it decides whether the two are linked.
+    // In a dual, a flip of one icon can flip the other one, and the game decides
+    // that by comparing with the level's player 1 and 2. A simulated icon is
+    // neither, so the flip went to a real player or got lost. While one flips, the
+    // level's players are the two simulated ones.
     struct LinkScope {
-        PlayerObject* before = nullptr;
-        PlayerObject* shown = nullptr;
-        bool upsideDown = false, ship = false, bird = false, ball = false, dart = false,
-            robot = false, spider = false, swing = false;
+        PlayLayer* swapped = nullptr;
 
-        explicit LinkScope(PlayerObject* fake) {
-            before = t.linkTarget;
-            t.linkTarget = t.linkMuted ? nullptr : ShowTrajectory::partnerOf(fake);
+        LinkScope() {
             t.linkDepth++;
+            if (t.linkMuted || !t.pair[0] || !t.pair[1]) return;
 
             auto* pl = PlayLayer::get();
-            if (!pl || !pl->m_player1 || !t.linkTarget) return;
+            if (!pl || pl->m_player1 != t.realPlayers[0]) return; // already swapped
 
-            shown = pl->m_player1;
-            upsideDown = shown->m_isUpsideDown;
-            ship = shown->m_isShip;
-            bird = shown->m_isBird;
-            ball = shown->m_isBall;
-            dart = shown->m_isDart;
-            robot = shown->m_isRobot;
-            spider = shown->m_isSpider;
-            swing = shown->m_isSwing;
-
-            auto* as = t.linkTarget;
-            shown->m_isUpsideDown = as->m_isUpsideDown;
-            shown->m_isShip = as->m_isShip;
-            shown->m_isBird = as->m_isBird;
-            shown->m_isBall = as->m_isBall;
-            shown->m_isDart = as->m_isDart;
-            shown->m_isRobot = as->m_isRobot;
-            shown->m_isSpider = as->m_isSpider;
-            shown->m_isSwing = as->m_isSwing;
+            swapped = pl;
+            pl->m_player1 = t.pair[0]->fake;
+            pl->m_player2 = t.pair[1]->fake;
         }
 
         ~LinkScope() {
-            if (shown) {
-                shown->m_isUpsideDown = upsideDown;
-                shown->m_isShip = ship;
-                shown->m_isBird = bird;
-                shown->m_isBall = ball;
-                shown->m_isDart = dart;
-                shown->m_isRobot = robot;
-                shown->m_isSpider = spider;
-                shown->m_isSwing = swing;
+            if (swapped) {
+                swapped->m_player1 = t.realPlayers[0];
+                swapped->m_player2 = t.realPlayers[1];
             }
-            t.linkTarget = before;
             t.linkDepth--;
         }
 
@@ -319,7 +290,11 @@ namespace {
         t.line = &t.idle;
         t.pair[0] = nullptr;
         t.pair[1] = nullptr;
-        t.linkTarget = nullptr;
+        t.realPlayers[0] = nullptr;
+        t.realPlayers[1] = nullptr;
+        t.predicted = {};
+        t.heldBefore = false;
+        t.predictionLogs = 20;
         t.linkMuted = false;
         t.linkDepth = 0;
         t.link[0] = ShowTrajectory::Link::Unknown;
@@ -371,6 +346,10 @@ void ShowTrajectory::updateTrajectory(PlayLayer* pl) {
     g.safeMode = true;
 
     learnBounds(pl);
+
+    t.realPlayers[0] = pl->m_player1;
+    t.realPlayers[1] = pl->m_player2;
+    t.predicted.ready = false;
 
     t.creatingTrajectory = true;
     g.creatingTrajectory = true;
@@ -603,6 +582,28 @@ void ShowTrajectory::linkPartner(PlayerObject* fake) {
     partner->flipGravity(!fake->m_isUpsideDown, true);
 }
 
+void ShowTrajectory::comparePrediction(PlayLayer* pl) {
+    bool held = pl->m_player1->m_holdingButtons[1];
+    bool pressed = held && !t.heldBefore;
+    t.heldBefore = held;
+
+    // One prediction, from the picture right before the click.
+    if (!pressed || !t.predicted.ready || t.predictionLogs <= 0) return;
+    auto p = t.predicted;
+    t.predicted.ready = false;
+
+    double age = pl->m_gameState.m_levelTime - p.time;
+    if (!pl->m_player2 || !pl->m_gameState.m_isDualMode || age < 0.0 || age > 0.1) return;
+
+    bool up1 = pl->m_player1->m_isUpsideDown;
+    bool up2 = pl->m_player2->m_isUpsideDown;
+    t.predictionLogs--;
+
+    log::info("Trajectory: click in a dual, {} | upside down P1 {} P2 {}, predicted {} {} | orb P1 {} P2 {} | {} and {} | was {} {} | hold line flips again after {} ticks | age {:.4f}",
+        up1 == p.up1 && up2 == p.up2 ? "as predicted" : "NOT as predicted", up1, up2, p.up1, p.up2, p.orb1, p.orb2,
+        modeOf(pl->m_player1), modeOf(pl->m_player2), t.linkWas1, t.linkWas2, p.nextFlip, age);
+}
+
 void ShowTrajectory::learnLink(PlayLayer* pl) {
     if (!pl->m_player2 || !pl->m_gameState.m_isDualMode || pl->m_gameState.m_unlinkDualGravity) {
         t.linkWatching = false;
@@ -816,6 +817,16 @@ void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inv
                 : fakePlayer->pushButton(static_cast<PlayerButton>(3));
     }
 
+    // Right after the click, before anyone moves.
+    bool predicting = count == 2 && first->press == Press::Hold && second->press == Press::Hold;
+    if (predicting) {
+        t.predicted = {
+            true, first->fake->m_isUpsideDown, second->fake->m_isUpsideDown,
+            first->startOrb ? first->startOrb->m_objectID : 0, second->startOrb ? second->startOrb->m_objectID : 0,
+            0, pl->m_gameState.m_levelTime
+        };
+    }
+
     SegmentBatcher batches[2];
     cocos2d::CCPoint prevPos[2];
     bool finished[2] = { false, false };
@@ -865,6 +876,10 @@ void ShowTrajectory::simulate(PlayLayer* pl, Line* first, Line* second, bool inv
             for (int l = 0; l < count; l++)
                 if (!lines[l]->cancelled) lines[l]->fake->updateRotation(stepDelta);
         }
+
+        if (predicting && t.predicted.nextFlip == 0
+            && (first->fake->m_isUpsideDown != t.predicted.up1 || second->fake->m_isUpsideDown != t.predicted.up2))
+            t.predicted.nextFlip = i + 1;
 
         for (int l = 0; l < count; l++) {
             if (finished[l]) continue;
@@ -1066,7 +1081,7 @@ void ShowTrajectory::applyBounds(GJBaseGameLayer* layer, PlayerObject* fake, Gam
         // Never passed: a box as high as the mode, centered on the portal,
         // lined up with the grid and never below the ground.
         // (In a dual it also depends on the mode of the other icon.)
-        LinkScope scope(fake);
+        LinkScope scope;
         float height = state.m_isDualMode ? layer->getGroundHeight(fake, type) : layer->getGroundHeightForMode(type);
         if (!(height >= 60.f && height <= 900.f)) height = 300.f;
 
@@ -1776,11 +1791,15 @@ class $modify(GJBaseGameLayer) {
     void flipGravity(PlayerObject * p0, bool p1, bool p2) {
         if (!t.creatingTrajectory) return GJBaseGameLayer::flipGravity(p0, p1, p2);
 
-        auto* player = isRealPlayer(p0) ? t.linkTarget : p0;
-        if (!player || t.linkDepth > 6) return;
+        // Never the real ones, whoever asks.
+        if (!p0 || isRealPlayer(p0) || t.linkDepth > 8) return;
 
-        LinkScope scope(player);
-        GJBaseGameLayer::flipGravity(player, p1, true);
+        bool was = p0->m_isUpsideDown;
+        {
+            LinkScope scope;
+            GJBaseGameLayer::flipGravity(p0, p1, true);
+        }
+        if (t.linkDepth == 0 && p0->m_isUpsideDown != was) ShowTrajectory::linkPartner(p0);
     }
 
     // Floor and ceiling of the line being simulated.
@@ -1862,7 +1881,10 @@ class $modify(PlayerObject) {
 
             if (g.showTrajectory) {
                 auto* pl = PlayLayer::get();
-                if (pl && this == pl->m_player1) ShowTrajectory::learnLink(pl);
+                if (pl && this == pl->m_player1) {
+                    ShowTrajectory::comparePrediction(pl);
+                    ShowTrajectory::learnLink(pl);
+                }
             }
         }
 
@@ -1878,23 +1900,16 @@ class $modify(PlayerObject) {
     void flipGravity(bool p0, bool p1) {
         if (!t.creatingTrajectory) return PlayerObject::flipGravity(p0, p1);
 
-        if (isRealPlayer(this)) {
-            // The game passing a flip on to "the other player".
-            auto* partner = t.linkTarget;
-            if (partner && t.linkDepth <= 6) {
-                L1_TRAJ_DBG("Trajectory: gravity link, partner {} upside down {} -> {}", modeOf(partner), partner->m_isUpsideDown, p0);
-                partner->flipGravity(p0, true);
-            }
-            return;
-        }
+        // Never the real ones, whoever asks.
+        if (isRealPlayer(this) || t.linkDepth > 8) return;
 
         bool was = m_isUpsideDown;
         {
-            LinkScope scope(this);
+            LinkScope scope;
             PlayerObject::flipGravity(p0, p1);
         }
-        // The game may only pass a flip on for the players it knows.
-        if (m_isUpsideDown != was) ShowTrajectory::linkPartner(this);
+        // Only once the game is done with both.
+        if (t.linkDepth == 0 && m_isUpsideDown != was) ShowTrajectory::linkPartner(this);
     }
 
     void playSpiderDashEffect(cocos2d::CCPoint p0, cocos2d::CCPoint p1) {

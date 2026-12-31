@@ -132,6 +132,8 @@ public:
     // game hasn't done it already.
     static void linkPartner(PlayerObject* fake);
 
+    static void comparePrediction(PlayLayer* pl);
+
     // Watches the real icons of a dual, once per step.
     static void learnLink(PlayLayer* pl);
 
@@ -277,7 +279,7 @@ public:
     bool firingSpecial = false; // the simulation itself is activating a pad / orb
 
     // Gravity link of a dual (see LinkScope in the .cpp).
-    PlayerObject* linkTarget = nullptr;
+    PlayerObject* realPlayers[2] = { nullptr, nullptr };
     bool linkMuted = false; // setting up: a flip is only a correction
     int linkDepth = 0;
 
@@ -285,6 +287,18 @@ public:
     // [0] different and [1] the same gamemode. Kept for the whole level.
     enum class Link { Unknown, Linked, Separate };
     Link link[2] = { Link::Unknown, Link::Unknown };
+    // What the hold lines of a dual say about a click made now, compared with
+    // what the real icons do when it comes (log only).
+    struct Prediction {
+        bool ready = false;
+        bool up1 = false, up2 = false;
+        int orb1 = 0, orb2 = 0;  // the orb each icon would click
+        int nextFlip = 0;        // ticks until the hold line flips again, 0: it doesn't
+        double time = 0.0;
+    } predicted;
+    bool heldBefore = false;
+    int predictionLogs = 20;
+
     bool linkWatching = false;
     double linkTime = 0.0;
     bool linkWas1 = false;
