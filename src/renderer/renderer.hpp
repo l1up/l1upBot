@@ -60,6 +60,7 @@ public:
     AudioCapture capture;
     bool audioBegun = false;
     double audioClock = 0.0;
+    std::chrono::steady_clock::time_point audioSince = {};      // when its clock began
     char const* audioEnd = "";                                  // why that attempt ended
     int restartTries = 0;                                       // of the end screen
     std::chrono::steady_clock::time_point lastRestartTry = {};

@@ -556,7 +556,7 @@ void Renderer::start() {
             else if (!capture.problem().empty())
                 problem = "FMOD refused: " + capture.problem();
             else if (capture.calls() == 0)
-                problem = "the game's mixer sent nothing";
+                problem = fmt::format("no sound arrived before it ended, {}", audioEnd);
             else if (recorded.empty())
                 problem = fmt::format("it ended right away, {}", audioEnd);
             else if (capture.peak() == 0)
@@ -1054,6 +1054,7 @@ void Renderer::alignAudio(PlayLayer* pl) {
 
     capture.clear();
     audioBegun = now > 0.0;
+    audioSince = std::chrono::steady_clock::now();
 }
 
 // A frame or two off is still the same death.
@@ -1066,7 +1067,10 @@ bool Renderer::deathRecorded() {
 void Renderer::stopAudio(char const* why) {
     capture.stop();
     audioEnd = why;
-    log::info("Render: audio attempt over, {}", why);
+
+    // The sound is recorded as it plays, so these two should be the same.
+    double real = startedAudio && audioBegun ? std::chrono::duration<double>(std::chrono::steady_clock::now() - audioSince).count() : 0.0;
+    log::info("Render: audio attempt over, {}. The level ran for {:.2f}s in {:.2f}s", why, audioClock, real);
 
     // Not changed yet if it never got to start.
     if (startedAudio) {

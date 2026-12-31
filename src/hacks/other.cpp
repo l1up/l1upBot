@@ -32,9 +32,10 @@ class $modify(PlayLayer) {
         PlayLayer::destroyPlayer(p0, p1);
 
         // A death the macro doesn't have. The recorded ones are part of the video, and
-        // so is anything before the audio's own attempt.
+        // so is anything before the audio's own attempt. The game also "kills" the
+        // player with its anticheat spike when an attempt starts, that isn't a death.
         auto& r = Global::get().renderer;
-        if ((p0 == m_player1 || p0 == m_player2) && getActionByTag(16) && r.recordingAudio && r.startedAudio && !r.deathRecorded())
+        if (r.recordingAudio && r.startedAudio && (p0 == m_player1 || p0 == m_player2) && p1 != m_anticheatSpike && p0->m_isDead && !r.deathRecorded())
             r.stopAudio("the player died");
     }
 
