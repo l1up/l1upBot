@@ -53,6 +53,26 @@ std::filesystem::path Utils::toPath(const std::string& str) {
 #endif
 }
 
+std::string Utils::toUtf8(const std::filesystem::path& path) {
+#ifdef GEODE_IS_WINDOWS
+    return narrow(path.wstring());
+#else
+    return path.string();
+#endif
+}
+
+std::string Utils::safeFileName(std::string name) {
+    for (char& c : name)
+        if (static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos)
+            c = '_';
+
+    // Windows drops these from the end of a name.
+    while (!name.empty() && (name.back() == ' ' || name.back() == '.'))
+        name.pop_back();
+
+    return name.empty() ? "macro" : name;
+}
+
 #if L1UP_GD_2091
 
 std::filesystem::path Utils::toStd(asp::fs::PathView path) {
@@ -135,7 +155,9 @@ std::string Utils::toLower(std::string str) {
 }
 
 std::time_t Utils::getFileCreationTime(const std::filesystem::path& path) {
-#ifdef GEODE_IS_WINDOWS
+#ifndef GEODE_IS_WINDOWS
+    return 0;
+#else
     HANDLE hFile = CreateFileW(
         path.wstring().c_str(),
         GENERIC_READ,
@@ -164,8 +186,6 @@ std::time_t Utils::getFileCreationTime(const std::filesystem::path& path) {
 
     return ull.QuadPart / 10000000ULL - 11644473600ULL;
 #endif
-    std::time_t ret;
-    return ret;
 }
 
 std::string Utils::formatTime(std::time_t time) {
@@ -179,21 +199,6 @@ std::string Utils::formatTime(std::time_t time) {
     char text[32] = {};
     std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &tm);
     return text;
-}
-
-int Utils::copyFile(const std::string& sourcePath, const std::string& destinationPath) {
-    std::ifstream source(sourcePath, std::ios::binary);
-    std::ofstream destination(destinationPath, std::ios::binary);
-
-    if (!source)
-        return 1;
-
-    if (!destination)
-        return 2;
-
-    destination << source.rdbuf();
-
-    return 0;
 }
 
 std::vector<std::string> Utils::splitByChar(std::string str, char splitChar) {

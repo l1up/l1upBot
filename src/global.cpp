@@ -215,6 +215,13 @@ const std::vector<IncompatibleMod> incompatibleMods {
   // { "zmx.cbf-lite", false, {  } }
 };
 
+// Another mod's file: it may be missing, half written or something else entirely.
+static nlohmann::json readJsonFile(compat::Path const& path) {
+  auto text = utils::file::readString(path);
+  if (text.isErr()) return nlohmann::json::object();
+  return nlohmann::json::parse(text.unwrap(), nullptr, false);
+}
+
 bool Global::hasIncompatibleMods() {
   std::vector<std::string> modsToDisable;
   std::vector<std::string> settingsToDisable;
@@ -222,6 +229,8 @@ bool Global::hasIncompatibleMods() {
   // The bot runs its own TPS bypass, so a mod menu's one must be off.
   if (Mod* mod = Loader::get()->getLoadedMod("firee.prism")) {
     auto json = mod->getSavedValue<matjson::Value>("values");
+    if (!json.isArray()) json = matjson::Value::array();
+
     for (const auto& obj : json.asArray().unwrap()) {
 
       if (obj["name"].asString().unwrapOrDefault() != "TPS Bypass") continue;
@@ -237,39 +246,21 @@ bool Global::hasIncompatibleMods() {
   #ifdef GEODE_IS_WINDOWS
 
   if (Mod* mod = Loader::get()->getLoadedMod("tobyadd.gdh")) {
-    std::filesystem::path configPath = Utils::toStd(mod->getSaveDir() / "config.json");
-	  using namespace nlohmann;
+    bool enabled = false;
+    gdr::read(readJsonFile(mod->getSaveDir() / "config.json"), "tps_enabled", enabled);
 
-    if (std::filesystem::exists(configPath)) {
-      std::ifstream jsonFile(configPath);
-      if (jsonFile.is_open()) {
-        json jsonData;
-        jsonFile >> jsonData;
-        if (jsonData.contains("tps_enabled")) {
-          if (jsonData["tps_enabled"])
-            settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
-        }
-      }
-    }
+    if (enabled)
+      settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
   }
 
   #else
 
   if (Mod* mod = Loader::get()->getLoadedMod("tobyadd.gdh_mobile")) {
-    std::filesystem::path configPath = Utils::toStd(mod->getSaveDir() / "config.json");
-	  using namespace nlohmann;
-    
-    if (std::filesystem::exists(configPath)) {
-      std::ifstream jsonFile(configPath);
-      if (jsonFile.is_open()) {
-        json jsonData;
-        jsonFile >> jsonData;
-        if (jsonData.contains("fps_value")) {
-          if (jsonData["fps_value"] != 240)
-            settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
-        }
-      }
-    }
+    double fps = 240.0;
+    gdr::read(readJsonFile(mod->getSaveDir() / "config.json"), "fps_value", fps);
+
+    if (fps != 240.0)
+      settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
   }
 
   #endif
@@ -287,6 +278,9 @@ bool Global::hasIncompatibleMods() {
     }
 
     for (IncompatibleSetting sett : incompatMod.incompatSettings) {
+      // The mod may have dropped or renamed it since.
+      if (!sett.isSavedValue && !mod->hasSetting(sett.ID)) continue;
+
       bool value = sett.isSavedValue ? mod->getSavedValue<bool>(sett.ID) : mod->getSettingValue<bool>(sett.ID);
 
       if (value != sett.incompatValue) continue;
@@ -401,6 +395,10 @@ void Global::updateKeybinds() {
   }
 }
 
+unsigned long long Global::seedSetting() {
+  return geode::utils::numFromString<unsigned long long>(Mod::get()->getSavedValue<std::string>("macro_seed")).unwrapOr(1);
+}
+
 void Global::updateSeed(bool isRestart) {
 
   auto& g = Global::get();
@@ -415,7 +413,7 @@ void Global::updateSeed(bool isRestart) {
 
     unsigned long long ull = ownSeed
       ? g.macro.seedValue
-      : std::stoull(g.mod->getSavedValue<std::string>("macro_seed"), nullptr, 0);
+      : Global::seedSetting();
     uintptr_t seed = static_cast<uintptr_t>(ull);
     int finalSeed;
 
@@ -646,5 +644,5 @@ $execute{
 
   g.macro.author = "N/A";
   g.macro.description = "N/A";
-  g.macro.gameVersion = 2.206;
+  g.macro.gameVersion = GEODE_GD_VERSION;
 };

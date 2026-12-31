@@ -80,6 +80,9 @@ public:
 
     static void updateSeed(bool isRestart = false);
 
+    // The Seed setting as a number (1 if it isn't one).
+    static unsigned long long seedSetting();
+
     static PauseLayer* getPauseLayer();
 
     Mod* mod = Mod::get();
@@ -91,7 +94,6 @@ public:
 
     std::unordered_map<CheckpointObject*, CheckpointData> checkpoints;
     std::unordered_set<int> allKeybinds;
-    std::unordered_set<int> playedFrames;
     std::vector<int> keybinds[6];
 
     int lastAutoSaveFrame = 0;
@@ -101,7 +103,6 @@ public:
     bool cancelCheckpoint = false;
     bool ignoreRecordAction = false;
     bool restart = false;
-    bool restartLater = false;
     bool creatingTrajectory = false;
     bool firstAttempt = false;
 
@@ -131,13 +132,11 @@ public:
     int holdFor2 = 0;
     int releaseFor2 = 0;
     bool autosaveIntervalEnabled = false;
-    int autosaveInterval = 600000;
+    int autosaveInterval = 600; // seconds
     float autosaveCheck = 2.f;
     bool autosaveEnabled = false;
 
-    bool ignoreStopDashing[2] = { false, false };
     bool addSideHoldingMembers[2] = { false, false };
-    bool wasHolding[6] = { false, false, false, false, false, false };
     bool heldButtons[6] = { false, false, false, false, false, false };
 
     int delayedFrameRelease[2][2] = { { -1, -1 }, { -1, -1 } };

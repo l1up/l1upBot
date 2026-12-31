@@ -16,19 +16,23 @@
 
 namespace {
 
-    // Snapping the fractional part of the speed to these keeps dt * speed on
-    // clean values while a macro is running.
+    // Without fixed steps (Lock Delta off, 240 TPS) the game rounds dt * speed to
+    // steps itself; snapping the fractional part of the speed to these keeps that
+    // clean while a macro is running.
     const std::vector<float> safeSpeedFractions = {
         0.f, 1.0f / 240, 1.0f / 120, 1.0f / 80, 1.0f / 60, 1.0f / 48,
         1.0f / 40, 1.0f / 30, 1.0f / 24, 1.0f / 20, 1.0f / 16,
         1.0f / 15, 1.0f / 12, 1.0f / 10, 1.0f / 8, 1.0f / 6,
-        1.0f / 5, 1.0f / 4, 1.0f / 3, 1.0f / 2
+        1.0f / 5, 1.0f / 4, 1.0f / 3, 1.0f / 2, 1.0f
     };
 
     float effectiveSpeed() {
         auto& g = Global::get();
         float speed = Global::getSpeed();
         if (speed == 1.f || g.state == state::none) return speed;
+
+        // Fixed steps: the speed only decides how many run, not how long they are.
+        if (g.lockDelta || g.continuing || Global::getTPS() != 240.f) return speed;
 
         float whole = std::floor(speed);
         float fraction = speed - whole;

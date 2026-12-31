@@ -21,10 +21,10 @@ namespace {
             if (button != 1 && !pl->m_levelSettings->m_platformerMode) continue;
 
             if (pl->m_player1 && pl->m_player1->m_holdingButtons[button])
-                g.macro.inputs.push_back(input(frame, button, false, false));
+                g.macro.inputs.push_back(input(frame, button, Macro::playerFlag(true, twoPlayers), false));
 
             if (twoPlayers && pl->m_player2 && pl->m_player2->m_holdingButtons[button])
-                g.macro.inputs.push_back(input(frame, button, true, false));
+                g.macro.inputs.push_back(input(frame, button, Macro::playerFlag(false, twoPlayers), false));
         }
     }
 

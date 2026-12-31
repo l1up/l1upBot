@@ -35,8 +35,6 @@ public:
 
     static std::vector<std::string> splitByChar(std::string str, char splitChar);
 
-    static int copyFile(const std::string& sourcePath, const std::string& destinationPath);
-    
     static std::string narrow(const wchar_t* str);
     static inline auto narrow(const std::wstring& str) {
         return narrow(str.c_str());
@@ -44,6 +42,13 @@ public:
 
     // UTF-8 string to a filesystem path (wide on Windows, as-is elsewhere).
     static std::filesystem::path toPath(const std::string& str);
+
+    // The other way round. path.string() is not UTF-8 on Windows, and it throws
+    // when a name has a character that isn't in the system's code page.
+    static std::string toUtf8(const std::filesystem::path& path);
+
+    // A name with everything a file name can't have replaced by "_".
+    static std::string safeFileName(std::string name);
 
     // Geode 6 hands out asp::fs::Path; the rest of the mod works with std::filesystem.
     // (Geode 5 already uses std::filesystem, so these do nothing there.)

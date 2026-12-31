@@ -1,6 +1,9 @@
 #include "../includes.hpp"
 #include "ffmpeg_api.hpp"
 
+#include <atomic>
+#include <condition_variable>
+
 enum AudioMode {
     Off = 0,
     Song = 1,
@@ -54,8 +57,12 @@ public:
     ffmpeg::events::Recorder ffmpeg;
     std::vector<uint8_t> currentFrame;
     std::mutex lock;
+    // Told whenever frameHasData or writerDone changes.
+    std::condition_variable frameSignal;
+    bool writerDone = false;             // nobody takes frames any more
+    std::atomic<bool> saving = false;    // the last render's thread is still at work
     std::string codec = "", bitrate = "12M", extraArgs = "", videoArgs = "", extraAudioArgs = "", path = "";
-    std::string ffmpegPath = (geode::dirs::getGameDir() / "ffmpeg.exe").string();
+    std::string ffmpegPath; // UTF-8
     std::unordered_set<int> renderedFrames;
 
     FMODAudioEngine* fmod = nullptr;

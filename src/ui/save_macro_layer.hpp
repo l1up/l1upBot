@@ -80,7 +80,7 @@ public:
 
         if (!std::filesystem::exists(path)) {
             if (!utils::file::createDirectoryAll(Utils::fromStd(path)).isOk())
-                return FLAlertLayer::create("Error", ("There was an error getting the folder \"" + path.string() + "\". ID: 10").c_str(), "Ok")->show();
+                return FLAlertLayer::create("Error", ("There was an error getting the folder \"" + Utils::toUtf8(path) + "\". ID: 10").c_str(), "Ok")->show();
         }
 
         SaveMacroLayer* layerReal = create();
@@ -93,12 +93,12 @@ public:
         if (macroName == "")
             return FLAlertLayer::create("Save Macro", "Give a <cl>name</c> to the macro.", "Ok")->show();
 
-        std::filesystem::path path = Utils::getPathSetting("macros_folder") / macroName;
+        std::filesystem::path path = Utils::getPathSetting("macros_folder") / Utils::toPath(Utils::safeFileName(macroName));
         std::string author = authorInput->getString();
         std::string desc = descInput->getString();
 
         // Saving with the name of an existing macro replaces that file.
-        int result = Macro::save(author, desc, path.string(), jsonToggle->isToggled(), true);
+        int result = Macro::save(author, desc, Utils::toUtf8(path), jsonToggle->isToggled(), true);
 
         if (result != 0)
             return FLAlertLayer::create("Error", "There was an error saving the macro. ID: " + std::to_string(result), "Ok")->show();

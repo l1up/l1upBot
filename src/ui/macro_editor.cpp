@@ -396,6 +396,7 @@ bool MacroEditLayer::setup() {
 
     inputs = Global::get().macro.inputs;
     ogInputs = inputs;
+    twoPlayers = Macro::usesTwoPlayers(inputs);
 
     loadPage(1);
 
@@ -530,11 +531,11 @@ void MacroEditLayer::loadPage(int page) {
 
 }
 
-InputText MacroEditLayer::getInputText(input input) {
+InputText MacroEditLayer::getInputText(input const& input) {
     InputText ret = {
         std::to_string(input.frame),
         btnNames.contains(input.button) ? btnNames.at(input.button) : std::to_string(input.button),
-        input.player2 ? "Two" : "One",
+        Macro::isPlayerTwo(input, twoPlayers) ? "Two" : "One",
         input.down ? "Hold" : "Release"
     };
 
@@ -544,7 +545,7 @@ InputText MacroEditLayer::getInputText(input input) {
 void MacroEditLayer::onPageTextChanged(std::string const& text) {
     if (!editLayer || text.empty()) return;
 
-    int page = std::stoi(text);
+    int page = numFromString<int>(text).unwrapOr(0);
 
     if (page <= 0) return;
 
@@ -555,9 +556,10 @@ void MacroEditLayer::onPageTextChanged(std::string const& text) {
 void MacroEditLayer::onFrameTextChanged(std::string const& text) {
     if (!editLayer || text.empty()) return;
 
-    int frame = std::stoi(text);
+    auto frame = numFromString<int>(text);
+    if (!frame) return;
 
-    editLayer->changeSelectedInputFrame(frame, false);
+    editLayer->changeSelectedInputFrame(frame.unwrap());
 }
 
 void MacroEditLayer::updatePageInputs(int page) {
@@ -677,55 +679,22 @@ void MacroEditLayer::switchFrame(CCObject* obj) {
     changeSelectedInputFrame(input.frame + sum);
 }
 
-void MacroEditLayer::changeSelectedInputFrame(int frame, bool isArrow) {
-    auto input = inputs[selectedInputIndex];
+void MacroEditLayer::changeSelectedInputFrame(int frame) {
+    if (selectedInputIndex < 0 || selectedInputIndex >= static_cast<int>(inputs.size())) return;
 
+    size_t addedAt = selectedInputIndex;
+    auto input = inputs[addedAt];
+    int before = input.frame;
     input.frame = frame;
-    
-    inputs.erase(inputs.begin() + selectedInputIndex);
-    
-    size_t addedAt = 0;
 
-    for (size_t i = 0; i < inputs.size(); i++) {
-        int currentFrame = inputs[i].frame;
-        int nextFrame = i != inputs.size() - 1 ? inputs[i + 1].frame : -1;
-
-        if ((selectedInputIndex == 0 && input.frame < currentFrame) || frame <= inputs[0].frame) {
-            inputs.insert(inputs.begin(), input);
-
-            addedAt = 0;
-
-            break;
-        }
-
-        if (selectedInputIndex == inputs.size() && isArrow) {
-
-            addedAt = selectedInputIndex;
-            inputs.push_back(input);
-
-            auto secLast = inputs.size() - 2;
-
-            if (inputs[secLast].frame > input.frame) {
-                auto inputCopy = inputs[secLast];
-
-                inputs.erase(inputs.begin() + secLast);
-                inputs.push_back(inputCopy);
-
-                addedAt = selectedInputIndex - 1;
-            }
-
-            break;
-        }
-
-        if ((input.frame > currentFrame && input.frame <= nextFrame) || nextFrame == -1) {
-
-            inputs.insert(inputs.begin() + i + 1, input);
-            
-            addedAt = i + 1;
-
-            break;
-        }
-    }
+    // Moves past the inputs in between, never past ones of the frame it lands on:
+    // a press and a release that end up on the same frame keep their order.
+    inputs.erase(inputs.begin() + addedAt);
+    if (frame > before)
+        while (addedAt < inputs.size() && static_cast<int>(inputs[addedAt].frame) < frame) addedAt++;
+    else
+        while (addedAt > 0 && static_cast<int>(inputs[addedAt - 1].frame) > frame) addedAt--;
+    inputs.insert(inputs.begin() + addedAt, input);
 
     int co = addedAt / 6;
     int newPage = co + 1;
@@ -797,7 +766,7 @@ void MacroEditLayer::flashSelected() {
 
 void MacroEditLayer::onAddInput(CCObject*) {
     if (inputs.empty()) {
-        inputs.push_back({1, 1, false, true});
+        inputs.push_back({1, 1, Macro::playerFlag(true, twoPlayers), true});
         loadPage(1);
 
         hoveredInput = -2;
@@ -1018,23 +987,18 @@ void MacroEditLayer::mergeMacro(std::vector<input> mergeInputs, bool players[2],
     mergedVector.resize(inputs.size() + actualInputs.size());
     std::merge(actualInputs.begin(), actualInputs.end(), inputs.begin(), inputs.end(), mergedVector.begin());
 
-    inputs = mergedVector;
+    inputs = std::move(mergedVector);
 
-    for (int j = inputs.size() - 1; j >= 0; j--) {
-        if (inputs[j].frame >= endFrame[0]) continue;
+    // Show where the merged part ends. Always, since what was selected may be gone.
+    int lastFrame = std::max(endFrame[0], endFrame[1]);
+    int shown = 0;
+    while (shown + 1 < static_cast<int>(inputs.size()) && static_cast<int>(inputs[shown + 1].frame) <= lastFrame) shown++;
 
-        int co = j / 6;
-        int newPage = co + 1;
-        int newSelected = j - co * 6;
+    loadPage(shown / 6 + 1);
 
-        loadPage(newPage);
+    selectedInput = -1;
+    hoveredInput = -2;
+    selectInput(shown % 6);
 
-        selectedInput = -1;
-        hoveredInput = -2;
-        selectInput(newSelected + (newSelected < 5 ? 1 : 0));
-
-        break;
-    }
-        
     updateSaved();
 }

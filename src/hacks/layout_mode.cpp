@@ -34,8 +34,10 @@ class $modify(PlayLayer) {
 
 #ifdef GEODE_IS_ANDROID
 
-        if (robtopLevelIDs.contains(level->m_levelID.value()))
+        if (robtopLevelIDs.contains(level->m_levelID.value())) {
+            g.layoutMode = false; // not left on from the level before
             return PlayLayer::init(L1UP_PLAYLAYER_INIT_ARGS);
+        }
 
 #endif
 
@@ -59,6 +61,14 @@ class $modify(PlayLayer) {
     }
 };
 
+namespace {
+
+    int toInt(std::string const& str) {
+        return numFromString<int>(str).unwrapOr(0);
+    }
+
+}
+
 std::string LayoutMode::getModifiedString(std::string levelString) {
     if (levelString.empty()) return "";
 
@@ -68,10 +78,7 @@ std::string LayoutMode::getModifiedString(std::string levelString) {
     std::string firstPart = objectStrings[0];
 
     std::vector<std::string> levelSettings = Utils::splitByChar(firstPart, ',');
-    std::vector<std::string> levelColors = Utils::splitByChar(levelSettings[1], '|');
-
-    if (levelColors.size() >= 6)
-        levelColors.erase(levelColors.begin(), levelColors.begin() + 6);
+    if (levelSettings.size() < 2) return levelString; // couldn't be read
 
     levelSettings[1] = newColors;
 
@@ -79,24 +86,24 @@ std::string LayoutMode::getModifiedString(std::string levelString) {
 
     std::unordered_set<int> importantGroups;
 
-    for (int i = 0; i < levelSettings.size(); i++) {
+    for (size_t i = 0; i + 1 < levelSettings.size(); i++) {
         if (levelSettings[i] == "kA36") {
-            if (std::stoi(levelSettings[i + 1]) != 0)
-                importantGroups.insert(std::stoi(levelSettings[i + 1]));
+            if (int group = toInt(levelSettings[i + 1]))
+                importantGroups.insert(group);
 
             break;
         }
     }
 
     std::vector<LevelObject> objects;
+    objects.reserve(objectStrings.size());
 
     for (int i = 1; i < objectStrings.size(); i++) {
         std::vector<std::string> result = Utils::splitByChar(objectStrings[i], ',');
         std::map<int, std::string> props;
         size_t hidden = 0;
 
-        for (size_t i = 0; i <= result.size(); i += 2) {
-            if (i >= result.size()) break;
+        for (size_t i = 0; i + 1 < result.size(); i += 2) {
             auto propID = numFromString<int>(result[i]);
 
             if (propID.isErr()) continue;
@@ -105,38 +112,37 @@ std::string LayoutMode::getModifiedString(std::string levelString) {
             props[propID.unwrap()] = result[i + 1];
         }
 
-        objects.push_back({ result, props, hidden, objectStrings[i] });
+        if (!props.contains(1)) continue; // not an object
 
-        if (!props.contains(1)) continue;
+        if (auto trigger = importantTriggerIDs.find(toInt(props.at(1))); trigger != importantTriggerIDs.end()) {
+            for (int propID : trigger->second) {
+                auto prop = props.find(propID);
+                if (prop == props.end()) continue;
 
-        if (!importantTriggerIDs.contains(std::stoi(props.at(1)))) continue;
-
-        for (int i = 0; i < importantTriggerIDs.at(std::stoi(props.at(1))).size(); i++) {
-            int propID = importantTriggerIDs.at(std::stoi(props.at(1)))[i];
-            if (!props.contains(propID)) continue;
-
-            if (std::stoi(props[propID]) != 0)
-                importantGroups.insert(std::stoi(props[propID]));
+                if (int group = toInt(prop->second))
+                    importantGroups.insert(group);
+            }
         }
 
+        objects.push_back({ std::move(result), std::move(props), hidden, std::move(objectStrings[i]) });
     }
 
     std::string newString = "";
+    newString.reserve(decompString.size());
 
-    for (LevelObject obj : objects) {
+    for (LevelObject& obj : objects) {
 
-        std::vector<std::string> vec = obj.vecString;
-        std::map<int, std::string> props = obj.props;
-        int hidden = obj.hiddenIndex;
+        std::vector<std::string>& vec = obj.vecString;
+        std::map<int, std::string> const& props = obj.props;
+        size_t hidden = obj.hiddenIndex;
+        int id = toInt(props.at(1));
 
-        if (!props.contains(1)) continue;
-
-        if (decoObjectIDs.contains(std::stoi(props.at(1))) || props.contains(121)) {
+        if (decoObjectIDs.contains(id) || props.contains(121)) {
             if (!props.contains(57)) continue;
 
             for (const auto& el : Utils::splitByChar(props.at(57), '.')) {
                 if (el.empty()) continue;
-                if (!importantGroups.contains(std::stoi(el))) continue;
+                if (!importantGroups.contains(toInt(el))) continue;
 
                 if (!props.contains(135)) {
                     vec.push_back("135");
@@ -150,13 +156,13 @@ std::string LayoutMode::getModifiedString(std::string levelString) {
             continue;
         }
 
-        if (!solidObjectIDs.contains(std::stoi(props.at(1)))) {
+        if (!solidObjectIDs.contains(id)) {
             newString += ";" + obj.ogString;
             continue;
         }
 
         if (props.contains(129)) {
-            if (std::stof(props[129]) <= 0.f && hidden == 0) {
+            if (numFromString<float>(props.at(129)).unwrapOr(1.f) <= 0.f && hidden == 0) {
                 vec.push_back("135");
                 vec.push_back("1");
 
@@ -178,7 +184,7 @@ std::string LayoutMode::getModifiedString(std::string levelString) {
 
 }
 
-std::string LayoutMode::mergeVector(std::vector<std::string> vec, std::string separator) {
+std::string LayoutMode::mergeVector(std::vector<std::string> const& vec, std::string const& separator) {
     if (vec.empty()) return "";
 
     std::string result;

@@ -63,7 +63,8 @@ void Interface::updateLabels() {
     if (!pl) return;
 
     if (g.state == state::none || !g.frameLabel)
-        static_cast<CCLabelBMFont*>(pl->getChildByID("frame-label"_spr))->setString("");
+        if (auto* frameLabel = typeinfo_cast<CCLabelBMFont*>(pl->getChildByID("frame-label"_spr)))
+            frameLabel->setString("");
 
     CCLabelBMFont* label = typeinfo_cast<CCLabelBMFont*>(pl->getChildByID("state-label"_spr));
 

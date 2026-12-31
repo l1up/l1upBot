@@ -330,6 +330,8 @@ void RecordLayer::textChanged(CCTextInputNode* node) {
     mod = Mod::get();
 
     if (node == seedInput) {
+        // Emptied to type a new one; the last seed stays until there is one.
+        if (std::string_view(seedInput->getString()).empty()) return;
 
         if (auto num = numFromString<unsigned long long>(seedInput->getString())) {
             mod->setSavedValue("macro_seed", std::to_string(num.unwrap()));
@@ -384,7 +386,8 @@ void RecordLayer::textChanged(CCTextInputNode* node) {
         mod->setSavedValue("render_bitrate", std::string(bitrateInput->getString()));
 
     if (std::string_view(fpsInput->getString()) != "" && node == fpsInput) {
-        if (std::stoi(fpsInput->getString()) > 240)
+        // Also when it's too long to be a number at all.
+        if (numFromString<int>(fpsInput->getString()).unwrapOr(241) > 240)
             return fpsInput->setString(mod->getSavedValue<std::string>("render_fps").c_str());
         mod->setSavedValue("render_fps", std::string(fpsInput->getString()));
     }

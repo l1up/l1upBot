@@ -34,7 +34,8 @@ class $modify(CCCircleWave) {
     static CCCircleWave* create(float v1, float v2, float v3, bool v4, bool v5) {
         CCCircleWave* ret = CCCircleWave::create(v1, v2, v3, v4, v5);
 
-        if (!Global::get().renderer.recording || !PlayLayer::get()->m_levelEndAnimationStarted) return ret;
+        PlayLayer* pl = PlayLayer::get();
+        if (!Global::get().renderer.recording || !pl || !pl->m_levelEndAnimationStarted) return ret;
 
         if (Mod::get()->getSavedValue<bool>("render_hide_levelcomplete"))
             ret->setVisible(false);
@@ -69,8 +70,8 @@ class $modify(EndLevelLayer) {
 
         if (!PlayLayer::get()) return;
         if (Global::get().renderer.recording && PlayLayer::get()->m_levelEndAnimationStarted && Mod::get()->getSavedValue<bool>("render_hide_endscreen")) {
-            Loader::get()->queueInMainThread([this] {
-                setVisible(false);
+            Loader::get()->queueInMainThread([self = Ref<EndLevelLayer>(this)] {
+                self->setVisible(false);
             });
         }
     }
@@ -160,12 +161,29 @@ class $modify(CCScheduler) {
 
 };
 
+namespace {
+
+    bool isFfmpegExe(std::filesystem::path const& path) {
+        std::error_code ec;
+        return std::filesystem::exists(path, ec) && path.filename() == "ffmpeg.exe";
+    }
+
+    // The render options are saved as text. 0 if it isn't a number.
+    int savedNumber(char const* key) {
+        return geode::utils::numFromString<int>(Mod::get()->getSavedValue<std::string>(key)).unwrapOr(0);
+    }
+
+    bool between(int value, int min, int max) {
+        return value >= min && value <= max;
+    }
+
+}
+
 bool Renderer::shouldUseAPI() {
     #ifdef GEODE_IS_WINDOWS
 
     bool foundApi = XDBOT_HAS_FFMPEG_API && Loader::get()->isModLoaded("eclipse.ffmpeg-api");
-    std::filesystem::path ffmpegPath = Utils::getPathSetting("ffmpeg_path");
-    bool foundExe = std::filesystem::exists(ffmpegPath) && ffmpegPath.filename().string() == "ffmpeg.exe";
+    bool foundExe = isFfmpegExe(Utils::getPathSetting("ffmpeg_path"));
 
     return !foundExe && foundApi;
 
@@ -183,15 +201,20 @@ bool Renderer::toggle() {
     // Global::syncInputMods for as long as the renderer runs.
     bool foundApi = XDBOT_HAS_FFMPEG_API && Loader::get()->isModLoaded("eclipse.ffmpeg-api");
     std::filesystem::path ffmpegPath = Utils::getPathSetting("ffmpeg_path");
-    bool foundExe = std::filesystem::exists(ffmpegPath) && ffmpegPath.filename().string() == "ffmpeg.exe";
-
-    g.renderer.usingApi = Renderer::shouldUseAPI();
+    bool foundExe = isFfmpegExe(ffmpegPath);
 
     if (g.renderer.recording || g.renderer.recordingAudio) {
         g.renderer.recordingAudio ? g.renderer.stopAudio() : g.renderer.stop(Global::getCurrentFrame());
     }
     else {
-        
+        // The thread of the last one still uses these options.
+        if (g.renderer.saving) {
+            Notification::create("The last render is still being saved", NotificationIcon::Warning)->show();
+            return false;
+        }
+
+        g.renderer.usingApi = Renderer::shouldUseAPI();
+
 #ifdef GEODE_IS_WINDOWS
         if (!foundExe && !foundApi) {
             geode::createQuickPopup(
@@ -208,7 +231,7 @@ bool Renderer::toggle() {
             return false;
         }
 
-        g.renderer.ffmpegPath = ffmpegPath.string();
+        g.renderer.ffmpegPath = Utils::toUtf8(ffmpegPath);
 #else
         if (!foundApi) {
             FLAlertLayer::create("Error", "<cl>FFmpeg API</c> not found. Download it to render a level.", "Ok")->show();
@@ -221,9 +244,15 @@ bool Renderer::toggle() {
             return false;
         }
 
-        std::filesystem::path path = Utils::getPathSetting("render_folder");
+        if (!between(savedNumber("render_width2"), 2, 8192) || !between(savedNumber("render_height"), 2, 8192) || !between(savedNumber("render_fps"), 1, 240)) {
+            FLAlertLayer::create("Error", "The <cl>size</c> has to be between 2 and 8192, and the <cl>FPS</c> between 1 and 240.", "Ok")->show();
+            return false;
+        }
 
-        if (std::filesystem::exists(path))
+        std::filesystem::path path = Utils::getPathSetting("render_folder");
+        std::error_code ec;
+
+        if (std::filesystem::exists(path, ec))
             g.renderer.start();
         else {
             if (utils::file::createDirectoryAll(Utils::fromStd(path)).isOk())
@@ -247,7 +276,7 @@ void Renderer::start() {
     Mod* mod = Mod::get();
     fmod = FMODAudioEngine::sharedEngine();
 
-    fps = std::stoi(mod->getSavedValue<std::string>("render_fps"));
+    fps = savedNumber("render_fps"); // checked in toggle()
     codec = mod->getSavedValue<std::string>("render_codec");
     bitrate = mod->getSavedValue<std::string>("render_bitrate") + "M";
     extraArgs = mod->getSavedValue<std::string>("render_args");
@@ -259,6 +288,9 @@ void Renderer::start() {
     audioMode = AudioMode::Off;
     std::string extension = mod->getSavedValue<std::string>("render_file_extension");
 
+    if (extension.empty()) extension = ".mp4";
+    if (extension.front() != '.') extension = "." + extension;
+
     if (mod->getSavedValue<bool>("render_only_song")) audioMode = AudioMode::Song;
     if (mod->getSavedValue<bool>("render_record_audio")) audioMode = AudioMode::Record;
 
@@ -266,11 +298,11 @@ void Renderer::start() {
     auto duration = now.time_since_epoch();
     auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
     
-    std::string filename = fmt::format("render_{}_{}{}", std::string_view(pl->m_level->m_levelName), std::to_string(timestamp), extension);
-    std::string path = (Utils::getPathSetting("render_folder") / filename).string();
+    std::string filename = fmt::format("render_{}_{}{}", Utils::safeFileName(pl->m_level->m_levelName), std::to_string(timestamp), extension);
+    std::string path = Utils::toUtf8(Utils::getPathSetting("render_folder") / Utils::toPath(filename));
 
-    width = std::stoi(mod->getSavedValue<std::string>("render_width2"));
-    height = std::stoi(mod->getSavedValue<std::string>("render_height"));
+    width = savedNumber("render_width2");
+    height = savedNumber("render_height");
 
     if (width % 2 != 0)
         width++;
@@ -286,6 +318,8 @@ void Renderer::start() {
     dontRender = true;
     recording = true;
     frameHasData = false;
+    writerDone = false;
+    saving = true;
     levelFinished = false;
     startedAudio = false;
     timeAfter = 0.f;
@@ -322,7 +356,7 @@ void Renderer::start() {
     settings.m_width = width;
     settings.m_height = height;
     settings.m_fps = fps;
-    settings.m_outputFile = path;
+    settings.m_outputFile = Utils::toPath(path);
     settings.m_colorspaceFilters = videoArgs;
 
     if (!Mod::get()->setSavedValue("first_render_", true)) {
@@ -334,6 +368,34 @@ void Renderer::start() {
     }
 
     std::thread([&, path, songFile, songOffset, fadeIn, fadeOut, extension, bitrateApi, settings]() {
+        // The game waits for this thread to take each frame. Whatever way it ends,
+        // that wait has to end with it.
+        auto noMoreFrames = [this] {
+            {
+                std::lock_guard guard(lock);
+                writerDone = true;
+            }
+            frameSignal.notify_all();
+        };
+
+        struct Finish {
+            decltype(noMoreFrames)& done;
+            std::atomic<bool>& saving;
+            ~Finish() { done(); saving = false; }
+        } finish { noMoreFrames, saving };
+
+        // Stopping changes the game's view and the level, only the main thread may.
+        auto fail = [&noMoreFrames](std::string message) {
+            noMoreFrames();
+            Loader::get()->queueInMainThread([message] {
+                auto& r = Global::get().renderer;
+                r.audioMode = AudioMode::Off;
+                if (r.recording) r.stop();
+                Interface::updateLabels();
+                FLAlertLayer::create("Error", message, "Ok")->show();
+            });
+        };
+
         if (!codec.empty()) codec = "-c:v " + codec + " ";
         if (!bitrate.empty()) bitrate = "-b:v " + bitrate + " ";
         if (extraArgs.empty()) extraArgs = "-pix_fmt yuv420p";
@@ -356,13 +418,7 @@ void Renderer::start() {
         if (usingApi) {
             auto res = ffmpeg.init(settings);
             if (res.isErr()) {
-                Loader::get()->queueInMainThread([] {
-                    // std::string err = res.unwrapErr();
-                    FLAlertLayer::create("Error", "FFmpeg API failed to initialize: ", "Ok")->show();
-                });
-
-                audioMode = AudioMode::Off;
-                return stop();
+                return fail(fmt::format("FFmpeg API failed to initialize: {}", res.unwrapErr()));
             }
             
         } else {
@@ -387,30 +443,37 @@ void Renderer::start() {
             #endif
         }
 
-        while (recording || pause || recordingAudio || frameHasData) {
-            lock.lock();
-            if (frameHasData) {
-                const std::vector<uint8_t> frame = currentFrame;
-                frameHasData = false;
-                lock.unlock();
-                if (usingApi) {
-                    auto res = ffmpeg.writeFrame(frame);
-                    if (res.isErr()) {
-                        Loader::get()->queueInMainThread([] {
-                            FLAlertLayer::create("Error", "FFmpeg API failed: ", "Ok")->show();
-                        });
+        // Trades places with currentFrame, so no frame is copied.
+        std::vector<uint8_t> frame(static_cast<size_t>(width) * height * 3);
 
-                        audioMode = AudioMode::Off;
-                        stop();
-                        break;
-                    }
+        while (true) {
+            {
+                std::unique_lock guard(lock);
+                // Nothing announces the end of the recording, hence the timeout.
+                frameSignal.wait_for(guard, std::chrono::milliseconds(20), [this] { return static_cast<bool>(frameHasData); });
+
+                if (!frameHasData) {
+                    if (recording || pause || recordingAudio) continue;
+                    break;
                 }
-                #ifdef GEODE_IS_WINDOWS
-                else
-                    process.m_stdin.write(frame.data(), frame.size());
-                #endif
+
+                frame.swap(currentFrame);
+                frameHasData = false;
             }
-            else lock.unlock();
+            frameSignal.notify_all();
+
+            if (usingApi) {
+                auto res = ffmpeg.writeFrame(frame);
+                if (res.isErr()) {
+                    fail(fmt::format("FFmpeg API failed: {}", res.unwrapErr()));
+                    ffmpeg.stop();
+                    return;
+                }
+            }
+            #ifdef GEODE_IS_WINDOWS
+            else
+                process.m_stdin.write(frame.data(), frame.size());
+            #endif
         }
 
         if (usingApi) {
@@ -452,13 +515,13 @@ void Renderer::start() {
             return;
         }
 
-        std::filesystem::path tempPath = std::filesystem::path(path).parent_path() / ("temp_" + std::filesystem::path(path).filename().string());
+        std::filesystem::path videoPath = Utils::toPath(path);
+        std::filesystem::path tempPath = videoPath.parent_path() / Utils::toPath("temp_" + Utils::toUtf8(videoPath.filename()));
         std::filesystem::path tempPathAudio = Utils::toStd(Mod::get()->getSaveDir() / "temp_audio_file.wav");
 
         if (usingApi) {
             std::string file = audioMode == AudioMode::Song ? songFile : "fmodoutput.wav";
-            auto res = ffmpeg::events::AudioMixer::mixVideoAudio(path, file, tempPath);
-            log::debug("XD");
+            auto res = ffmpeg::events::AudioMixer::mixVideoAudio(videoPath, file, tempPath);
             if (res.isErr()) {
                 Loader::get()->queueInMainThread([] {
                     FLAlertLayer::create("Error", "FFmpeg failed to add audio: ", "Ok")->show();
@@ -480,11 +543,11 @@ void Renderer::start() {
                 process = subprocess::Popen(command);
                 if (!process.close()) {
                     std::error_code ec;
-                    std::filesystem::remove(path, ec);
+                    std::filesystem::remove(videoPath, ec);
                     if (ec) log::warn("Failed to remove old render file.");
                     else {
                         ec.clear();
-                        std::filesystem::rename(path + "_temp" + extension, path, ec);
+                        std::filesystem::rename(Utils::toPath(path + "_temp" + extension), videoPath, ec);
                         if (ec) log::warn("Failed to rename temp render file.");
                     }
                 } else log::debug("Fade Out Error xD");
@@ -554,11 +617,11 @@ void Renderer::start() {
         }
 
         std::error_code ec;
-        std::filesystem::remove(Utils::widen(path), ec);
+        std::filesystem::remove(videoPath, ec);
         if (ec) log::warn("Failed to remove old render file.");
         else {
             ec.clear();
-            std::filesystem::rename(tempPath, Utils::widen(path), ec);
+            std::filesystem::rename(tempPath, videoPath, ec);
             if (ec) log::warn("Failed to rename temp render file.");
         }
 
@@ -730,10 +793,16 @@ void MyRenderTexture::capture(std::mutex& lock, std::vector<uint8_t>& data, vola
 }
 
 void Renderer::captureFrame() {
-    while (frameHasData) {}
+    {
+        std::unique_lock guard(lock);
+        frameSignal.wait(guard, [this] { return !frameHasData || writerDone; });
+        if (writerDone) return;
+    }
+
     renderer.capture(lock, currentFrame, frameHasData);
+    frameSignal.notify_all();
 }
-int wa = 0;
+
 bool Renderer::macroFinished() {
     auto& g = Global::get();
     if (!withMacro) return false;

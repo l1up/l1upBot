@@ -83,7 +83,7 @@ class $modify(PlayLayer) {
         PlayerObject* player = p == 0 ? m_player1 : m_player2;
         for (int b = 1; b <= (platformer ? 3 : 1); b++)
           if (player->m_holdingButtons[b])
-            g.pendingInputs.push_back({ false, b, p == 1 });
+            g.pendingInputs.push_back({ false, b, Macro::liveFlag(p == 0) });
       }
 
       return PlayLayer::pauseGame(b1);
@@ -92,35 +92,16 @@ class $modify(PlayLayer) {
     g.ignoreRecordAction = true;
     int frame = Global::getCurrentFrame() + 1 + g.deathOffset;
 
-    if (m_player1->m_holdingButtons[1]) {
-      handleButton(false, 1, false);
-      g.macro.inputs.push_back(input(frame, 1, false, false));
-    }
-    if (m_levelSettings->m_platformerMode) {
-      if (m_player1->m_holdingButtons[2]) {
-        handleButton(false, 2, false);
-        g.macro.inputs.push_back(input(frame, 2, false, false));
-      }
-      if (m_player1->m_holdingButtons[3]) {
-        handleButton(false, 3, false);
-        g.macro.inputs.push_back(input(frame, 3, false, false));
-      }
-    }
+    bool twoPlayers = m_levelSettings->m_twoPlayerMode;
 
-    if (m_levelSettings->m_twoPlayerMode) {
-      if (m_player2->m_holdingButtons[1]) {
-        handleButton(false, 1, true);
-        g.macro.inputs.push_back(input(frame, 1, true, false));
-      }
-      if (m_levelSettings->m_platformerMode) {
-        if (m_player2->m_holdingButtons[2]) {
-          handleButton(false, 2, false);
-          g.macro.inputs.push_back(input(frame, 2, true, false));
-        }
-        if (m_player2->m_holdingButtons[3]) {
-          handleButton(false, 3, false);
-          g.macro.inputs.push_back(input(frame, 3, true, false));
-        }
+    for (int p = 0; p < (twoPlayers ? 2 : 1); p++) {
+      PlayerObject* player = p == 0 ? m_player1 : m_player2;
+
+      for (int b = 1; b <= (m_levelSettings->m_platformerMode ? 3 : 1); b++) {
+        if (!player->m_holdingButtons[b]) continue;
+
+        handleButton(false, b, Macro::liveFlag(p == 0));
+        g.macro.inputs.push_back(input(frame, b, Macro::playerFlag(p == 0, twoPlayers), false));
       }
     }
 
@@ -265,7 +246,7 @@ class $modify(PlayLayer) {
       g.macro.seeded = g.seedEnabled;
       g.macro.seedValue = 0;
       if (g.seedEnabled)
-        g.macro.seedValue = std::stoull(g.mod->getSavedValue<std::string>("macro_seed"), nullptr, 0);
+        g.macro.seedValue = Global::seedSetting();
 
       g.macro.framerate = Global::getTPS();
       if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
@@ -490,16 +471,13 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     int macroFrame = frame + g.deathOffset;
     bool twoPlayers = m_levelSettings->m_twoPlayerMode;
-    bool flip = Macro::flipControls();
 
     for (int p = 0; p < (twoPlayers ? 2 : 1); p++) {
       PlayerObject* player = p == 0 ? m_player1 : m_player2;
 
       for (auto it = g.macro.inputs.rbegin(); it != g.macro.inputs.rend(); ++it) {
         if (it->button != 1) continue;
-        // In two-player levels the live flag means player 1; the macro has it flipped
-        // when the controls are.
-        if (twoPlayers && (flip ? !it->player2 : it->player2) != (p == 0)) continue;
+        if (twoPlayers && it->player2 != Macro::playerFlag(p == 0, twoPlayers)) continue;
         if (!it->down) break;
 
         // One button drives both icons in a one-player dual: it counts while it does
@@ -1207,8 +1185,15 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     int frame = Global::getCurrentFrame();
 
-    if (frame >= 10 && hold)
-      Global::hasIncompatibleMods();
+    // Now and then is enough: this looks through other mods' settings and files.
+    if (frame >= 10 && hold) {
+      static std::chrono::steady_clock::time_point lastCheck;
+      auto now = std::chrono::steady_clock::now();
+      if (now - lastCheck > std::chrono::seconds(3)) {
+        lastCheck = now;
+        Global::hasIncompatibleMods();
+      }
+    }
 
     bool isDelayedInput = g.delayedFrameInput[(m_levelSettings->m_twoPlayerMode ? static_cast<int>(!player2) : 0)] != -1;
     bool isDelayedRelease = g.delayedFrameReleaseMain[(m_levelSettings->m_twoPlayerMode ? static_cast<int>(!player2) : 0)] != -1;

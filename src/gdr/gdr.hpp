@@ -18,7 +18,7 @@ std::vector<std::string> splitByChar(std::string str, char splitChar);
 // Macros made by this bot are written as l1upBot. They use the same format as
 // xdBot's, and macros saved earlier still say "xdBot", so both names count as
 // this bot's own format everywhere a macro is read.
-// Keep the version in step with mod.json.
+// The version is a placeholder: a recording gets the mod's own (Macro::updateInfo).
 const std::string l1upBotName = "l1upBot";
 const std::string l1upBotVersion = "v2.1.0";
 
@@ -30,6 +30,35 @@ namespace gdr {
 
 	using namespace nlohmann;
 
+	// A macro file can come from anywhere, and the json library throws when a value
+	// isn't of the type it's asked for. These leave `to` alone instead.
+	inline json const* field(json const& from, char const* key) {
+		if (!from.is_object()) return nullptr;
+		auto it = from.find(key);
+		return it == from.end() || it->is_null() ? nullptr : &*it;
+	}
+
+	template <typename V>
+	bool read(json const& from, char const* key, V& to) {
+		json const* value = field(from, key);
+		if (!value) return false;
+
+		if constexpr (std::is_same_v<V, std::string>) {
+			if (!value->is_string()) return false;
+			to = value->template get_ref<std::string const&>();
+		}
+		else if constexpr (std::is_same_v<V, bool>) {
+			if (value->is_boolean()) to = value->template get<bool>();
+			else if (value->is_number()) to = value->template get<double>() != 0.0;
+			else return false;
+		}
+		else {
+			if (!value->is_number()) return false;
+			to = value->template get<V>();
+		}
+		return true;
+	}
+
 	struct Bot {
 		std::string name;
 		std::string version;
@@ -39,7 +68,7 @@ namespace gdr {
 	};
 
 	struct Level {
-		uint32_t id;
+		uint32_t id = 0;
 		std::string name;
 
 		Level() = default;
@@ -71,12 +100,12 @@ namespace gdr {
 		template <typename, typename>
 		friend class Replay;
 	public:
-		uint32_t frame;
-		int button;
-		bool player2;
-		bool down;
+		uint32_t frame = 0;
+		int button = 1;
+		bool player2 = false;
+		bool down = false;
 
-		inline virtual void parseExtension(json::object_t obj) {}
+		inline virtual void parseExtension(json::object_t const& obj) {}
 		inline virtual json::object_t saveExtension() const {
 			return {};
 		}
@@ -108,8 +137,8 @@ namespace gdr {
 		std::string author;
 		std::string description;
 
-		float duration;
-		float gameVersion;
+		float duration = 0.f;
+		float gameVersion = 0.f;
 		float version = 1.0;
 
 		float framerate = 240.f;
@@ -134,7 +163,7 @@ namespace gdr {
 			return static_cast<uint32_t>(time * (double)framerate);
 		}
 
-		virtual void parseExtension(json::object_t obj) {}
+		virtual void parseExtension(json::object_t const& obj) {}
 		virtual json::object_t saveExtension() const {
 			return {};
 		}
@@ -142,6 +171,7 @@ namespace gdr {
 		Replay(std::string const& botName, std::string const& botVersion)
 			: botInfo(botName, botVersion) {}
 
+		// Nothing in `inputs` afterwards: the file wasn't a macro.
 		static Self importData(std::vector<uint8_t> const& data, bool importInputs = true) {
 			Self replay;
 			json replayJson;
@@ -149,33 +179,31 @@ namespace gdr {
 			replayJson = json::from_msgpack(data, true, false);
 			if (replayJson.is_discarded()) {
 				replayJson = json::parse(data, nullptr, false);
-				if (replayJson.is_discarded()) return replay;
+			}
+			if (!replayJson.is_object()) return replay;
+
+			read(replayJson, "gameVersion", replay.gameVersion);
+			read(replayJson, "description", replay.description);
+			read(replayJson, "version", replay.version);
+			read(replayJson, "duration", replay.duration);
+			read(replayJson, "author", replay.author);
+			read(replayJson, "seed", replay.seed);
+			read(replayJson, "coins", replay.coins);
+			read(replayJson, "ldm", replay.ldm);
+
+			if (json const* bot = field(replayJson, "bot")) {
+				read(*bot, "name", replay.botInfo.name);
+				read(*bot, "version", replay.botInfo.version);
+			}
+			if (json const* level = field(replayJson, "level")) {
+				read(*level, "id", replay.levelInfo.id);
+				read(*level, "name", replay.levelInfo.name);
 			}
 
-			// try {
-			// 	replayJson = json::from_msgpack(data);
-			// } catch(std::exception& e) {
-			// 	replayJson = json::parse(data);
-			// }
-
-			if (!replayJson["gameVersion"].is_null()) replay.gameVersion = replayJson["gameVersion"];
-			if (!replayJson["description"].is_null()) replay.description = replayJson["description"];
-			if (!replayJson["version"].is_null()) replay.version = replayJson["version"];
-			if (!replayJson["duration"].is_null()) replay.duration = replayJson["duration"];
-			if (!replayJson["author"].is_null()) replay.author = replayJson["author"];
-			if (!replayJson["seed"].is_null()) replay.seed = replayJson["seed"];
-			if (!replayJson["coins"].is_null()) replay.coins = replayJson["coins"];
-			if (!replayJson["ldm"].is_null()) replay.ldm = replayJson["ldm"];
-
-			if (!replayJson["bot"]["name"].is_null()) replay.botInfo.name = replayJson["bot"]["name"];
-			if (!replayJson["bot"]["version"].is_null()) replay.botInfo.version = replayJson["bot"]["version"];
-			if (!replayJson["level"]["id"].is_null()) replay.levelInfo.id = replayJson["level"]["id"];
-			if (!replayJson["level"]["name"].is_null()) replay.levelInfo.name = replayJson["level"]["name"];
-
 			std::string ver = replay.botInfo.version;
-			
-			if (replayJson.contains("framerate"))
-				replay.framerate = replayJson["framerate"];
+
+			read(replayJson, "framerate", replay.framerate);
+			if (!(replay.framerate > 0.f)) replay.framerate = 240.f;
 
 			bool rotation = ver.find("beta.") == std::string::npos && ver.find("alpha.") == std::string::npos;
 			if (isOwnBot(replay.botInfo.name) && ver == "v2.0.0") rotation = true;
@@ -200,22 +228,27 @@ namespace gdr {
 				}
 			}
 
-			replay.parseExtension(replayJson.get<json::object_t>());
+			replay.parseExtension(replayJson.get_ref<json::object_t const&>());
 
 			if (!importInputs)
 				return replay;
 
-			for (json const& inputJson : replayJson["inputs"]) {
+			json const* list = field(replayJson, "inputs");
+			if (!list || !list->is_array()) return replay;
+
+			replay.inputs.reserve(list->size());
+
+			for (json const& inputJson : *list) {
 				InputType input;
 
-				if (!inputJson.contains("frame")) continue;
-				if (inputJson["frame"].is_null()) continue;
+				int frame = 0;
+				if (!read(inputJson, "frame", frame)) continue;
 
-				input.frame = inputJson["frame"].get<int>() + offset;
-				input.button = inputJson["btn"];
-				input.player2 = inputJson["2p"];
-				input.down = inputJson["down"];
-				input.parseExtension(inputJson.get<json::object_t>());
+				input.frame = std::max(0, frame + offset);
+				read(inputJson, "btn", input.button);
+				read(inputJson, "2p", input.player2);
+				read(inputJson, "down", input.down);
+				input.parseExtension(inputJson.get_ref<json::object_t const&>());
 
 				replay.inputs.push_back(input);
 			}
@@ -251,67 +284,58 @@ namespace gdr {
 				}
 			}
 
-			if (!replayJson.contains("frameFixes")) return replay;
+			json const* fixes = field(replayJson, "frameFixes");
+			if (!fixes || !fixes->is_array()) return replay;
 
-			for (json const& frameFixJson : replayJson["frameFixes"]) {
+			replay.frameFixes.reserve(fixes->size());
+
+			for (json const& frameFixJson : *fixes) {
 				FrameFix frameFix;
 
-				if (!frameFixJson.contains("frame")) continue;
-				if (frameFixJson["frame"].is_null()) continue;
+				int frame = 0;
+				if (!read(frameFixJson, "frame", frame)) continue;
 
-				frameFix.frame = frameFixJson["frame"].get<int>() + offset;
+				frameFix.frame = frame + offset;
 
 				if (frameFixJson.contains("player1")) {
+					std::string p1, p2;
+					read(frameFixJson, "player1", p1);
+					read(frameFixJson, "player2", p2);
 
-					frameFix.p1.pos = dataFromString(frameFixJson["player1"]);
+					frameFix.p1.pos = dataFromString(p1);
 					frameFix.p1.rotate = false;
-					
-					frameFix.p2.pos = dataFromString(frameFixJson["player2"]);
+
+					frameFix.p2.pos = dataFromString(p2);
 					frameFix.p2.rotate = false;
 
 				}
 				else if (frameFixJson.contains("player1X")) {
 
-					frameFix.p1.pos = ccp(frameFixJson["player1X"], frameFixJson["player1Y"]);
+					read(frameFixJson, "player1X", frameFix.p1.pos.x);
+					read(frameFixJson, "player1Y", frameFix.p1.pos.y);
 					frameFix.p1.rotate = false;
-					
-					frameFix.p2.pos = ccp(frameFixJson["player2X"], frameFixJson["player2Y"]);
+
+					read(frameFixJson, "player2X", frameFix.p2.pos.x);
+					read(frameFixJson, "player2Y", frameFix.p2.pos.y);
 					frameFix.p2.rotate = false;
 
 				} else if (frameFixJson.contains("p1")) {
 					if (!isOwnBot(replay.botInfo.name)) rotation = false;
 
-					if (frameFixJson["p1"].contains("x"))
-						frameFix.p1.pos.x = frameFixJson["p1"]["x"];
+					auto readPlayer = [&](char const* key, FrameData& to) {
+						json const* from = field(frameFixJson, key);
+						if (!from) return;
 
-					if (frameFixJson["p1"].contains("y"))
-						frameFix.p1.pos.y = frameFixJson["p1"]["y"];
+						read(*from, "x", to.pos.x);
+						read(*from, "y", to.pos.y);
+						if (rotation) read(*from, "r", to.rotation);
 
-					if (frameFixJson["p1"].contains("r") && rotation)
-						frameFix.p1.rotation = frameFixJson["p1"]["r"];
+						to.hasVel = read(*from, "vy", to.yVel);
+						if (to.hasVel) read(*from, "vx", to.xVel);
+					};
 
-					if (frameFixJson["p1"].contains("vy")) {
-						frameFix.p1.hasVel = true;
-						frameFix.p1.yVel = frameFixJson["p1"]["vy"].get<double>();
-						if (frameFixJson["p1"].contains("vx")) frameFix.p1.xVel = frameFixJson["p1"]["vx"].get<double>();
-					}
-
-					if (frameFixJson.contains("p2")) {
-						if (frameFixJson["p2"].contains("x"))
-							frameFix.p2.pos.x = frameFixJson["p2"]["x"];
-
-						if (frameFixJson["p2"].contains("y"))
-							frameFix.p2.pos.y = frameFixJson["p2"]["y"];
-
-						if (frameFixJson["p2"].contains("r") && rotation)
-							frameFix.p2.rotation = frameFixJson["p2"]["r"];
-
-						if (frameFixJson["p2"].contains("vy")) {
-							frameFix.p2.hasVel = true;
-							frameFix.p2.yVel = frameFixJson["p2"]["vy"].get<double>();
-							if (frameFixJson["p2"].contains("vx")) frameFix.p2.xVel = frameFixJson["p2"]["vx"].get<double>();
-						}
-					}
+					readPlayer("p1", frameFix.p1);
+					readPlayer("p2", frameFix.p2);
 				} else continue;
 
 				replay.frameFixes.push_back(frameFix);
@@ -388,6 +412,9 @@ namespace gdr {
 			replayJson["ldm"] = ldm;
 			replayJson["framerate"] = framerate;
 
+			json::array_t inputList;
+			inputList.reserve(inputs.size());
+
 			for (InputType const& input : inputs) {
 				json inputJson = input.saveExtension();
 				inputJson["frame"] = input.frame;
@@ -395,8 +422,10 @@ namespace gdr {
 				inputJson["2p"] = input.player2;
 				inputJson["down"] = input.down;
 
-				replayJson["inputs"].push_back(inputJson);
+				inputList.push_back(std::move(inputJson));
 			}
+
+			if (!inputList.empty()) replayJson["inputs"] = std::move(inputList);
 
 			bool wroteCompact = false;
 
@@ -412,6 +441,8 @@ namespace gdr {
 					wroteCompact = true;
 				}
 			}
+
+			json::array_t fixList;
 
 			for (FrameFix const& frameFix : frameFixes) {
 				if (wroteCompact) break;
@@ -445,11 +476,13 @@ namespace gdr {
 				if (frameFix.p2.pos.y != 0.f)
 					frameFixJson["p2"] = p2Json;
 
-				replayJson["frameFixes"].push_back(frameFixJson);
+				fixList.push_back(std::move(frameFixJson));
 			}
 
+			if (!fixList.empty()) replayJson["frameFixes"] = std::move(fixList);
+
 			if (exportJson) {
-				std::string replayString = replayJson.dump();
+				std::string replayString = replayJson.dump(-1, ' ', false, json::error_handler_t::replace);
 				return std::vector<uint8_t>(replayString.begin(), replayString.end());
 			}
 			else {

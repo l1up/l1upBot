@@ -36,8 +36,6 @@ struct Macro : gdr::Replay<Macro, input> {
 
 public:
 
-    bool canChangeFPS = true;
-
     // Record Deaths: macro frames where the player died on purpose. Saved as
     // "deaths" in the file; bots that don't know it just ignore it.
     std::vector<int> deaths;
@@ -84,7 +82,7 @@ public:
         return state;
     }
 
-    void parseExtension(nlohmann::json::object_t obj) override {
+    void parseExtension(nlohmann::json::object_t const& obj) override {
         deaths.clear();
         progressFrames = false;
         seeded = false;
@@ -150,7 +148,7 @@ public:
 
     static int save(std::string author, std::string desc, std::string path, bool json = false, bool overwrite = false);
 
-    static void autoSave(GJGameLevel* level, int number);
+    static void autoSave(GJGameLevel* level, int number, bool overwrite = false);
 
     static void tryAutosave(GJGameLevel* level, CheckpointObject* cp);
 
@@ -159,9 +157,11 @@ public:
     // Warns when a macro's TPS doesn't match the TPS the game is running at.
     static void updateTPS();
 
-    static bool loadXDFile(std::filesystem::path path);
+    // Reads a macro of any kind (.gdr, .gdr.json, .xd). False if the file can't be
+    // read or has no inputs in it; `macro` is left alone then.
+    static bool readFile(std::filesystem::path const& path, Macro& macro);
 
-    static Macro XDtoGDR(std::filesystem::path path);
+    static Macro XDtoGDR(std::string const& text);
 
     static void resetVariables();
 
@@ -176,6 +176,24 @@ public:
     static void toggleRecording();
 
     static bool flipControls();
+
+    // An input's `player2` is what the game's own click function gets, and there
+    // true means player 1. One-player levels ignore it (false in the macro).
+    static bool playerFlag(bool player1, bool twoPlayers) {
+        return twoPlayers && player1;
+    }
+
+    // What to give the game's click function for a macro's flag, and back.
+    static bool liveFlag(bool flag) {
+        return Macro::flipControls() ? !flag : flag;
+    }
+
+    // Only for showing inputs: is this macro for a two-player level, and whose
+    // input is it.
+    static bool usesTwoPlayers(std::vector<input> const& inputs);
+    static bool isPlayerTwo(input const& in, bool twoPlayers) {
+        return twoPlayers ? !in.player2 : in.player2;
+    }
 
 };
 

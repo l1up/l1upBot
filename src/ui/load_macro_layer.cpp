@@ -157,41 +157,20 @@ void LoadMacroLayer::onImportMacro(CCObject*) {
 			auto& g = Global::get();
 			Macro tempMacro;
 
-			if (path.extension() == ".xd") {
-				tempMacro = Macro::XDtoGDR(path);
-
-				if (tempMacro.description == "fail")
-					return FLAlertLayer::create("Error", "There was an error importing this macro. ID: 46", "Ok")->show();
-
-			}
-			else {
-
-				std::ifstream f(path, std::ios::binary);
-
-				f.seekg(0, std::ios::end);
-				size_t fileSize = f.tellg();
-				f.seekg(0, std::ios::beg);
-
-				std::vector<std::uint8_t> macroData(fileSize);
-
-				f.read(reinterpret_cast<char*>(macroData.data()), fileSize);
-				f.close();
-
-				tempMacro = Macro::importData(macroData);
-
-			}
+			if (!Macro::readFile(path, tempMacro))
+				return FLAlertLayer::create("Error", "This file couldn't be read as a macro. ID: 46", "Ok")->show();
 
 			bool xdMacro = path.extension() == ".xd";
 
 			int iterations = 0;
 
-			std::string name = path.filename().string().substr(0, path.filename().string().find_last_of('.'));
+			std::string name = Utils::toUtf8(path.stem());
+			if (name.size() > 4 && name.ends_with(".gdr")) name.resize(name.size() - 4); // name.gdr.json
 
-			std::filesystem::path newPath = Utils::getPathSetting("macros_folder") / name;
+			std::string pathString = Utils::toUtf8(Utils::getPathSetting("macros_folder") / Utils::toPath(name));
+			std::error_code ec;
 
-			std::string pathString = newPath.string();
-
-			while (std::filesystem::exists(pathString + ".gdr.json")) {
+			while (std::filesystem::exists(Utils::toPath(pathString + ".gdr.json"), ec)) {
 				iterations++;
 
 				if (iterations > 1) {
@@ -204,11 +183,8 @@ void LoadMacroLayer::onImportMacro(CCObject*) {
 
 			pathString += ".gdr.json";
 
-			std::ofstream f2(Utils::toPath(pathString), std::ios::binary);
-			auto data = tempMacro.exportData(true);
-
-			f2.write(reinterpret_cast<const char*>(data.data()), data.size());
-			f2.close();
+			if (file::writeBinarySafe(Utils::fromStd(Utils::toPath(pathString)), tempMacro.exportData(true)).isErr())
+				return FLAlertLayer::create("Error", "There was an error importing this macro. ID: 47", "Ok")->show();
 
 			this->reloadList(0);
 
@@ -586,7 +562,7 @@ void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 		auto extension = entry.path.extension();
 		if (extension != ".gdr" && extension != ".xd" && extension != ".json") continue;
 
-		std::string file = entry.path.filename().string();
+		std::string file = Utils::toUtf8(entry.path.filename());
 		entry.name = file.substr(0, file.find_last_of('.'));
 
 		if (extension == ".json")
@@ -779,7 +755,7 @@ bool MacroCell::init(std::filesystem::path path, std::string name, std::time_t d
 	lbl->setPosition({ 10, 23 });
 
 	std::string subText = date != 0 ? Utils::formatTime(date) + " | " : "";
-	subText += autosave ? "Auto Save" : path.extension().string();
+	subText += autosave ? "Auto Save" : Utils::toUtf8(path.extension());
 
 	lbl = CCLabelBMFont::create(subText.c_str(), "chatFont.fnt");
 
@@ -827,45 +803,23 @@ void MacroCell::handleLoad() {
 	auto& g = Global::get();
 	
 	Macro newMacro;
-	Macro oldMacro = g.macro;
 
-	if (path.extension() == ".xd") {
-		if (!Macro::loadXDFile(path)) {
-			if (!isMerge)
-				return FLAlertLayer::create("Error", "There was an error loading this macro. ID: 45", "Ok")->show();
-			else
-				return;
-		}
-
-		newMacro = g.macro;
-
-		if (isMerge)
-			g.macro = oldMacro;
-	}
-	else {
-		std::ifstream f(path.string(), std::ios::binary);
-
-		f.seekg(0, std::ios::end);
-		size_t fileSize = f.tellg();
-		f.seekg(0, std::ios::beg);
-
-		std::vector<std::uint8_t> macroData(fileSize);
-
-		f.read(reinterpret_cast<char*>(macroData.data()), fileSize);
-		f.close();
-
-		newMacro = Macro::importData(macroData);
-	}
+	// The current macro stays when this one can't be read.
+	if (!Macro::readFile(path, newMacro))
+		return FLAlertLayer::create("Error", "This file couldn't be read as a macro. ID: 45", "Ok")->show();
 
 	if (isMerge) {
 		bool players[2] = { true, true };
 		bool p1 = static_cast<LoadMacroLayer*>(loadLayer)->p1Toggle->isToggled();
 		bool p2 = static_cast<LoadMacroLayer*>(loadLayer)->p2Toggle->isToggled();
 
+		// By the inputs' flag, which is true for player 1 in two-player levels.
+		int first = Macro::usesTwoPlayers(newMacro.inputs) ? 1 : 0;
+
 		if (p1)
-			players[1] = false;
+			players[1 - first] = false;
 		else if (p2)
-			players[0] = false;
+			players[first] = false;
 
 		if (mergeLayer) {
 			typeinfo_cast<MacroEditLayer*>(mergeLayer)->mergeMacro(newMacro.inputs, players, static_cast<LoadMacroLayer*>(loadLayer)->owToggle->isToggled());
@@ -875,11 +829,10 @@ void MacroCell::handleLoad() {
 		return;
 	}
 
-	g.macro = newMacro;
+	g.macro = std::move(newMacro);
 	g.currentAction = 0;
 	g.currentFrameFix = 0;
 	g.restart = true;
-	g.macro.canChangeFPS = false;
 
     g.macro.xdBotMacro = isOwnBot(g.macro.botInfo.name);
 

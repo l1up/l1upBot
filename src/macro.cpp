@@ -49,21 +49,31 @@ bool Macro::flipControls() {
     return pl->m_levelSettings->m_platformerMode ? false : GameManager::get()->getGameVariable("0010");
 }
 
-void Macro::autoSave(GJGameLevel* level, int number) {
+bool Macro::usesTwoPlayers(std::vector<input> const& inputs) {
+    GJBaseGameLayer* layer = PlayLayer::get();
+    if (!layer) layer = LevelEditorLayer::get();
+    if (layer && layer->m_levelSettings) return layer->m_levelSettings->m_twoPlayerMode;
+
+    // No level to ask: one-player macros only have false.
+    return std::any_of(inputs.begin(), inputs.end(), [](input const& in) { return in.player2; });
+}
+
+void Macro::autoSave(GJGameLevel* level, int number, bool overwrite) {
     if (!level) level = PlayLayer::get() != nullptr ? PlayLayer::get()->m_level : nullptr;
     if (!level) return;
 
     std::string levelname = level->m_levelName;
     std::filesystem::path autoSavesPath = Utils::getPathSetting("autosaves_folder");
-    std::filesystem::path path = autoSavesPath / fmt::format("autosave_{}_{}", levelname, number);
+    std::filesystem::path path = autoSavesPath / Utils::toPath(fmt::format("autosave_{}_{}", Utils::safeFileName(levelname), number));
 
-    if (!std::filesystem::exists(autoSavesPath)) return;
+    std::error_code ec;
+    if (!std::filesystem::exists(autoSavesPath, ec)) return;
 
     std::string username = GJAccountManager::sharedState() != nullptr ? GJAccountManager::sharedState()->m_username : "";
-    int result = Macro::save(username, fmt::format("AutoSave {} in level {}", number, levelname), path.string());
+    int result = Macro::save(username, fmt::format("AutoSave {} in level {}", number, levelname), Utils::toUtf8(path), false, overwrite);
 
     if (result != 0)
-        log::debug("Failed to autosave macro. ID: {}. Path: {}", result, path);
+        log::warn("Failed to autosave macro. ID: {}. Path: {}", result, Utils::toUtf8(path));
 }
 
 void Macro::tryAutosave(GJGameLevel* level, CheckpointObject* cp) {
@@ -74,19 +84,8 @@ void Macro::tryAutosave(GJGameLevel* level, CheckpointObject* cp) {
     if (!g.checkpoints.contains(cp)) return;
     if (g.checkpoints[cp].frame < g.lastAutoSaveFrame) return;
 
-    std::filesystem::path autoSavesPath = Utils::getPathSetting("autosaves_folder");
-
-    if (!std::filesystem::exists(autoSavesPath))
-        return log::debug("Failed to access auto saves path.");
-
-    std::string levelname = level->m_levelName;
-    std::filesystem::path path = autoSavesPath / fmt::format("autosave_{}_{}", levelname, g.currentSession);
-    std::error_code ec;
-    std::filesystem::remove(path.string() + ".gdr", ec); // Remove previous save
-    if (ec) log::warn("Failed to remove previous autosave");
-
-    autoSave(level, g.currentSession);
-
+    // Takes the place of this session's previous one.
+    autoSave(level, g.currentSession, true);
 }
 
 void Macro::updateInfo(PlayLayer* pl) {
@@ -114,7 +113,8 @@ void Macro::updateInfo(PlayLayer* pl) {
         g.macro.author = "N/A";
 
     g.macro.botInfo.name = l1upBotName;
-    g.macro.botInfo.version = l1upBotVersion;
+    g.macro.botInfo.version = Mod::get()->getVersion().toVString();
+    g.macro.gameVersion = GEODE_GD_VERSION;
     g.macro.xdBotMacro = true;
 }
 
@@ -145,9 +145,10 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
     std::string extension = json ? ".gdr.json" : ".gdr";
 
     int iterations = 0;
+    std::error_code ec;
 
     // Without overwrite, an existing name gets " (1)", " (2)"... appended.
-    while (!overwrite && std::filesystem::exists(path + extension)) {
+    while (!overwrite && std::filesystem::exists(Utils::toPath(path + extension), ec)) {
         iterations++;
 
         if (iterations > 1) {
@@ -166,21 +167,6 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
     g.macro.description = desc;
     g.macro.duration = g.macro.inputs.back().frame / g.macro.framerate;
 
-#ifdef GEODE_IS_WINDOWS
-    std::wstring widePath = Utils::widen(path);
-
-    if (widePath == L"Widen Error")
-        return 30;
-#endif
-
-    std::ofstream f(Utils::toPath(path), std::ios::binary);
-
-    if (!f)
-        f.open(path, std::ios::binary);
-
-    if (!f)
-        return 20;
-
     // Fixes are written in the compact block unless the old layout is asked for
     // (older versions of the bot only read that one).
     g.macro.compactFixes = !g.mod->getSettingValue<bool>("macro_legacy_fixes");
@@ -190,87 +176,86 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
     log::info("Macro saved: {} inputs, {} frame fixes, {} bytes ({})", g.macro.inputs.size(), g.macro.frameFixes.size(), data.size(),
         json ? "json" : (g.macro.compactFixes ? "compact fixes" : "old fix layout"));
 
-    f.write(reinterpret_cast<const char*>(data.data()), data.size());
-
-    if (!f) {
-        f.close();
-        return 21;
+    // Written next to the old file and then swapped with it, so a crash or a full
+    // disk halfway can't take the previous version of the macro with it.
+    auto written = utils::file::writeBinarySafe(Utils::fromStd(Utils::toPath(path)), data);
+    if (written.isErr()) {
+        log::error("Couldn't save the macro to {}: {}", path, written.unwrapErr());
+        return 20;
     }
-
-    if (!f)
-        return 22;
-
-    f.close();
 
     return 0;
 }
 
-bool Macro::loadXDFile(std::filesystem::path path) {
-
-    Macro newMacro = Macro::XDtoGDR(path);
-    if (newMacro.description == "fail")
+bool Macro::readFile(std::filesystem::path const& path, Macro& macro) {
+    auto read = utils::file::readBinary(Utils::fromStd(path));
+    if (read.isErr()) {
+        log::warn("Couldn't read {}: {}", Utils::toUtf8(path), read.unwrapErr());
         return false;
+    }
 
-    Global::get().macro = newMacro;
+    auto data = std::move(read).unwrap();
+    Macro loaded = path.extension() == ".xd"
+        ? Macro::XDtoGDR(std::string(data.begin(), data.end()))
+        : Macro::importData(data);
+
+    if (loaded.inputs.empty()) {
+        log::warn("No inputs found in {} ({} bytes)", Utils::toUtf8(path), data.size());
+        return false;
+    }
+
+    macro = std::move(loaded);
     return true;
 }
 
-Macro Macro::XDtoGDR(std::filesystem::path path) {
+Macro Macro::XDtoGDR(std::string const& text) {
 
     Macro newMacro;
     newMacro.author = "N/A";
     newMacro.description = "N/A";
     newMacro.gameVersion = GEODE_GD_VERSION;
 
-    std::ifstream file(path);
-    std::string line;
-
-    if (!file.is_open()) {
-        newMacro.description = "fail";
-        return newMacro;
-    }
-
-    bool firstIt = true;
-    bool andr = false;
-
     float fpsMultiplier = 1.f;
 
-    while (std::getline(file, line)) {
-        std::string item;
-        std::stringstream ss(line);
-        std::vector<std::string> action;
+    // 0 for anything that isn't a number.
+    auto number = [](std::string const& str) {
+        return geode::utils::numFromString<float>(str).unwrapOr(0.f);
+    };
 
-        while (std::getline(ss, item, '|'))
-            action.push_back(item);
+    for (std::string& line : Utils::splitByChar(text, '\n')) {
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+        if (line.empty()) continue;
+
+        std::vector<std::string> action = Utils::splitByChar(line, '|');
 
         if (action.size() < 4) {
             if (action[0] == "android")
                 fpsMultiplier = 4.f;
-            else {
-                int fps = std::stoi(action[0]);
+            else if (float fps = number(action[0]); fps > 0.f)
                 fpsMultiplier = 240.f / fps;
-            }
 
             continue;
         }
 
-        int frame = static_cast<int>(round(std::stoi(action[0]) * fpsMultiplier));
-        int button = std::stoi(action[2]);
+        // Not a line of a macro.
+        auto recorded = geode::utils::numFromString<int>(action[0]);
+        if (!recorded) continue;
+
+        int frame = static_cast<int>(round(recorded.unwrap() * fpsMultiplier));
+        int button = geode::utils::numFromString<int>(action[2]).unwrapOr(1);
         bool hold = action[1] == "1";
         bool player2 = action[3] == "1";
-        bool posOnly = action[4] == "1";
+        bool posOnly = action.size() > 4 && action[4] == "1";
 
         if (!posOnly)
             newMacro.inputs.push_back(input(frame, button, player2, hold));
-        else {
-            cocos2d::CCPoint p1Pos = ccp(std::stof(action[5]), std::stof(action[6]));
-            cocos2d::CCPoint p2Pos = ccp(std::stof(action[11]), std::stof(action[12]));
+        else if (action.size() > 12) {
+            cocos2d::CCPoint p1Pos = ccp(number(action[5]), number(action[6]));
+            cocos2d::CCPoint p2Pos = ccp(number(action[11]), number(action[12]));
 
             newMacro.frameFixes.push_back({ frame, {p1Pos, 0.f, false}, {p2Pos, 0.f, false} });
         }
     }
-
-    file.close();
 
     return newMacro;
 

@@ -17,7 +17,7 @@ public:
 
     static std::string getModifiedString(std::string levelString);
 
-    static std::string mergeVector(std::vector<std::string> vec, std::string separator = ",");
+    static std::string mergeVector(std::vector<std::string> const& vec, std::string const& separator = ",");
 
 };
 

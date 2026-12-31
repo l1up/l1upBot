@@ -16,8 +16,9 @@ class $modify(GJBaseGameLayer) {
 
         auto& g = Global::get();
 
-        if (!g.autoclicker) return;
-        if (!PlayLayer::get()) return;
+        static bool wasOn = false;
+        if ((!g.autoclicker && !wasOn) || !PlayLayer::get()) return;
+        wasOn = g.autoclicker;
 
         auto& f = m_fields;
         const int holdFor[2] = {g.holdFor, g.holdFor2};
@@ -25,7 +26,19 @@ class $modify(GJBaseGameLayer) {
 
         for (int i = 0; i < 2; i++) { // check 2 player mode
             bool isPlayer1 = (i == 0);
-            if ((!g.autoclickerP1 && isPlayer1) || (!g.autoclickerP2 && !isPlayer1)) continue;
+
+            if (!g.autoclicker || !(isPlayer1 ? g.autoclickerP1 : g.autoclickerP2)) {
+                // Switched off in the middle of a click: let go of the button.
+                if (f->framesHolding[i] > 0) {
+                    f->autoclick[i] = true;
+                    GJBaseGameLayer::handleButton(false, 1, Macro::liveFlag(isPlayer1));
+                    f->autoclick[i] = false;
+                }
+
+                f->framesHolding[i] = 0;
+                f->framesReleasing[i] = 0;
+                continue;
+            }
 
             if (f->framesReleasing[i] < (releaseFor[i] - 1) / (f->holding[i] ? 2.f : 1.f)) {
                 f->framesReleasing[i]++;
@@ -35,7 +48,7 @@ class $modify(GJBaseGameLayer) {
             if (f->framesHolding[i] < holdFor[i]) {
                 if (f->framesHolding[i] == 0) {
                     f->autoclick[i] = true;
-                    GJBaseGameLayer::handleButton(true, 1, Macro::flipControls() ? !isPlayer1 : isPlayer1);
+                    GJBaseGameLayer::handleButton(true, 1, Macro::liveFlag(isPlayer1));
                     f->autoclick[i] = false;
                 }
 
@@ -43,7 +56,7 @@ class $modify(GJBaseGameLayer) {
             }
             else {
                 f->autoclick[i] = true;
-                GJBaseGameLayer::handleButton(false, 1, Macro::flipControls() ? !isPlayer1 : isPlayer1);
+                GJBaseGameLayer::handleButton(false, 1, Macro::liveFlag(isPlayer1));
                 f->autoclick[i] = false;
 
                 f->framesReleasing[i] = 0;

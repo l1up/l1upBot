@@ -77,7 +77,7 @@ namespace subprocess {
 
         int wait() {
             WaitForSingleObject(m_proc_info.hProcess, INFINITE);
-            DWORD exit_code;
+            DWORD exit_code = 1; // it never started
             GetExitCodeProcess(m_proc_info.hProcess, &exit_code);
             return exit_code;
         }

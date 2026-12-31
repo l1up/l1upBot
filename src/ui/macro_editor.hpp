@@ -67,6 +67,7 @@ public:
     int currentPage = 1;
 
     bool saved = true;
+    bool twoPlayers = false; // see Macro::usesTwoPlayers
 
     void loadPage(int page);
 
@@ -100,7 +101,7 @@ public:
 
     void onRemoveInput(CCObject*);
 
-    void changeSelectedInputFrame(int frame, bool isArrow = true);
+    void changeSelectedInputFrame(int frame);
 
     void onSave(CCObject*);
 
@@ -116,7 +117,7 @@ public:
 
     static int getSum(CCObject* obj);
 
-    static InputText getInputText(input input);
+    InputText getInputText(input const& input);
 
     static void open(bool instant = false) {
         MacroEditLayer* layer = create();

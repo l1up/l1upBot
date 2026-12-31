@@ -14,7 +14,8 @@ class $modify(PlayLayer) {
         auto& g = Global::get();
 
         if (!g.autosaveEnabled) return;
-        if (!g.autosaveIntervalEnabled) return;
+        if (!g.autosaveIntervalEnabled || g.autosaveInterval <= 0) return;
+        if (g.state != state::recording) return; // nothing new to save
 
         if (g.autosaveCheck < g.autosaveInterval) {
             g.autosaveCheck += dt;
@@ -22,7 +23,7 @@ class $modify(PlayLayer) {
         }
         g.autosaveCheck = 0.f;
         auto now = std::chrono::steady_clock::now();
-        int currentTime = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+        int currentTime = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() & 0x7fffffff;
 
         Macro::autoSave(m_level, currentTime);
     }

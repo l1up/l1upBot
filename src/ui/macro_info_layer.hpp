@@ -25,8 +25,12 @@ private:
 
         int playerInputs[2][3][2] = { { { 0, 0 }, { 0, 0 }, { 0, 0 } }, { { 0, 0 }, { 0, 0 }, { 0, 0 } } };
 
+        // [player][button][0: holds, 1: releases]
+        bool twoPlayers = Macro::usesTwoPlayers(g.macro.inputs);
+
         for (const auto& input : g.macro.inputs)
-            playerInputs[input.player2][input.button - 1][input.down]++;
+            if (input.button >= 1 && input.button <= 3)
+                playerInputs[Macro::isPlayerTwo(input, twoPlayers)][input.button - 1][!input.down]++;
 
         CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
         bg->setColor({ 0,0,0 });
@@ -141,7 +145,7 @@ private:
         lbl->setOpacity(150);
         m_mainLayer->addChild(lbl);
 
-        std::string version = g.macro.gameVersion != 0 ? std::to_string(g.macro.gameVersion) : std::string("N/A");
+        std::string version = g.macro.gameVersion != 0 ? Utils::getSimplifiedString(fmt::format("{:.4f}", g.macro.gameVersion)) : std::string("N/A");
 
         lbl = CCLabelBMFont::create(version.c_str(), "chatFont.fnt");
         lbl->setAnchorPoint({ 0, 0.5 });
@@ -151,7 +155,8 @@ private:
         lbl->setOpacity(150);
         m_mainLayer->addChild(lbl);
 
-        std::string seed = g.macro.seed != 0 ? std::to_string(g.macro.seed) : std::string("N/A");
+        std::string seed = g.macro.seeded ? std::to_string(g.macro.seedValue)
+            : g.macro.seed != 0 ? std::to_string(g.macro.seed) : std::string("N/A");
 
         lbl = CCLabelBMFont::create(seed.c_str(), "chatFont.fnt");
         lbl->setAnchorPoint({ 0, 0.5 });

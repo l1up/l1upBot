@@ -130,7 +130,9 @@ private:
         m->setSavedValue("render_args", json["args"].asString().unwrapOrDefault());
         m->setSavedValue("render_video_args", json["video_args"].asString().unwrapOrDefault());
         m->setSavedValue("render_audio_args", json["audio_args"].asString().unwrapOrDefault());
-        m->setSavedValue("seconds_after", json["seconds_after"].asString().unwrapOrDefault());
+        // Slots saved by older versions have this one empty.
+        if (auto seconds = json["seconds_after"].asString().unwrapOrDefault(); !seconds.empty())
+            m->setSavedValue("render_seconds_after", seconds);
         m->setSavedValue("render_fade_in_time", json["fade_in_time"].asString().unwrapOrDefault());
         m->setSavedValue("render_fade_out_time", json["fade_out_time"].asString().unwrapOrDefault());
 
@@ -160,7 +162,7 @@ private:
         json["args"] = m->getSavedValue<std::string>("render_args");
         json["video_args"] = m->getSavedValue<std::string>("render_video_args");
         json["audio_args"] = m->getSavedValue<std::string>("render_audio_args");
-        json["seconds_after"] = m->getSavedValue<std::string>("seconds_after");
+        json["seconds_after"] = m->getSavedValue<std::string>("render_seconds_after");
         json["fade_in_time"] = m->getSavedValue<std::string>("render_fade_in_time");
         json["fade_out_time"] = m->getSavedValue<std::string>("render_fade_out_time");
 
