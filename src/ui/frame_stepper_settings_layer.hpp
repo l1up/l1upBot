@@ -1,9 +1,9 @@
 #pragma once
 
-#include "../includes.hpp"
+#include "popup.hpp"
 #include "../hacks/frame_stepper.hpp"
 
-class FrameStepperSettingsLayer : public geode::Popup, public compat::InputOwner {
+class FrameStepperSettingsLayer : public BotPopup {
 
 public:
 
@@ -21,38 +21,6 @@ private:
 	CCMenuItemToggler* labelToggle = nullptr;
 	CCMenuItemToggler* buttonsToggle = nullptr;
 
-	void addLabel(const char* text, float x, float y, float scale = 0.35f, int opacity = 255) {
-		CCLabelBMFont* lbl = CCLabelBMFont::create(text, "bigFont.fnt");
-		lbl->setPosition({x, y});
-		lbl->setScale(scale);
-		lbl->setOpacity(opacity);
-		m_mainLayer->addChild(lbl);
-	}
-
-	TextInput* addInput(float x, float y, int maxChars, int64_t value) {
-		TextInput* input = TextInput::create(60.f, "0");
-		input->setPosition({x, y});
-		input->setScale(0.65f);
-		compat::setInputFilter(input, "0123456789");
-		compat::setInputMaxChars(input, maxChars);
-		input->setString(std::to_string(value).c_str());
-		m_mainLayer->addChild(input);
-		return input;
-	}
-
-	CCMenuItemToggler* addToggle(float x, float y, SEL_MenuHandler callback, bool value) {
-		CCMenuItemToggler* toggle = CCMenuItemToggler::create(
-			CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-			CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-			this, callback
-		);
-		toggle->setPosition({x, y});
-		toggle->setScale(0.5f);
-		toggle->toggle(value);
-		m_buttonMenu->addChild(toggle);
-		return toggle;
-	}
-
 	bool setup() {
 		setTitle("Frame Stepper");
 		Utils::setBackgroundColor(m_bgSprite);
@@ -61,49 +29,37 @@ private:
 		float left = 68.f;
 		float center = m_size.width / 2.f;
 		float right = m_size.width - 68.f;
-
-		addLabel("Hold Delay", left, 170);
-		addLabel("milliseconds", left, 130, 0.22f, 120);
-		delayInput = addInput(left, 150, 4, mod->getSettingValue<int64_t>("frame_stepper_hold_delay"));
-		compat::onInputChanged(this, delayInput, [this](std::string const&) { store(delayInput, "frame_stepper_hold_delay", 50, 2000); });
-
-		addLabel("Hold Speed", right, 170);
-		addLabel("steps per second", right, 130, 0.22f, 120);
-		speedInput = addInput(right, 150, 3, mod->getSettingValue<int64_t>("frame_stepper_speed"));
-		compat::onInputChanged(this, speedInput, [this](std::string const&) { store(speedInput, "frame_stepper_speed", 1, 240); });
-
 		float cols[3] = { 52.f, center, m_size.width - 52.f };
 
-		addLabel("Steps per Press", cols[0], 104, 0.28f);
-		stepInput = addInput(cols[0], 82, 2, FrameStepper::stepSize());
-		compat::onInputChanged(this, stepInput, [this](std::string const&) {
+		auto number = [&](float x, float y, int maxChars, int64_t value, std::function<void()> changed) {
+			return numberInput(m_mainLayer, {x, y}, 60.f, 0.65f, std::to_string(value), "0123456789", maxChars, std::move(changed));
+		};
+
+		ui::label(m_mainLayer, "Hold Delay", {left, 170}, 0.35f);
+		ui::label(m_mainLayer, "milliseconds", {left, 130}, 0.22f, 120);
+		delayInput = number(left, 150, 4, mod->getSettingValue<int64_t>("frame_stepper_hold_delay"),
+			[this] { store(delayInput, "frame_stepper_hold_delay", 50, 2000); });
+
+		ui::label(m_mainLayer, "Hold Speed", {right, 170}, 0.35f);
+		ui::label(m_mainLayer, "steps per second", {right, 130}, 0.22f, 120);
+		speedInput = number(right, 150, 3, mod->getSettingValue<int64_t>("frame_stepper_speed"),
+			[this] { store(speedInput, "frame_stepper_speed", 1, 240); });
+
+		ui::label(m_mainLayer, "Steps per Press", {cols[0], 104}, 0.28f);
+		stepInput = number(cols[0], 82, 2, FrameStepper::stepSize(), [this] {
 			int value = geode::utils::numFromString<int>(stepInput->getString()).unwrapOr(0);
 			if (value >= 1 && value <= FrameStepper::maxStepSize) Mod::get()->setSavedValue("frame_stepper_step_size", value);
 		});
 
-		addLabel("Show Label", cols[1], 104, 0.28f);
-		labelToggle = addToggle(cols[1], 82, menu_selector(FrameStepperSettingsLayer::onLabel), FrameStepper::showLabel());
+		ui::label(m_mainLayer, "Show Label", {cols[1], 104}, 0.28f);
+		labelToggle = ui::toggle(m_buttonMenu, {cols[1], 82}, 0.5f, this, menu_selector(FrameStepperSettingsLayer::onLabel), FrameStepper::showLabel());
 
-		addLabel("Screen Buttons", cols[2], 104, 0.28f);
-		buttonsToggle = addToggle(cols[2], 82, menu_selector(FrameStepperSettingsLayer::onButtons), FrameStepper::showButtons());
+		ui::label(m_mainLayer, "Screen Buttons", {cols[2], 104}, 0.28f);
+		buttonsToggle = ui::toggle(m_buttonMenu, {cols[2], 82}, 0.5f, this, menu_selector(FrameStepperSettingsLayer::onButtons), FrameStepper::showButtons());
 
-		ButtonSprite* keysSpr = ButtonSprite::create("Keybinds");
-		keysSpr->setScale(0.45f);
-		CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(keysSpr, this, menu_selector(FrameStepperSettingsLayer::onKeybinds));
-		btn->setPosition({center, 54});
-		m_buttonMenu->addChild(btn);
-
-		ButtonSprite* okSpr = ButtonSprite::create("Ok");
-		okSpr->setScale(0.73f);
-		btn = CCMenuItemSpriteExtra::create(okSpr, this, menu_selector(FrameStepperSettingsLayer::onClose));
-		btn->setPosition({center, 23});
-		m_buttonMenu->addChild(btn);
-
-		ButtonSprite* restoreSpr = ButtonSprite::create("Restore");
-		restoreSpr->setScale(0.3f);
-		btn = CCMenuItemSpriteExtra::create(restoreSpr, this, menu_selector(FrameStepperSettingsLayer::onRestore));
-		btn->setPosition({m_size.width - 27, 14});
-		m_buttonMenu->addChild(btn);
+		ui::textButton(m_buttonMenu, "Keybinds", {center, 54}, 0.45f, this, menu_selector(FrameStepperSettingsLayer::onKeybinds));
+		ui::textButton(m_buttonMenu, "Ok", {center, 23}, 0.73f, this, menu_selector(FrameStepperSettingsLayer::onClose));
+		ui::textButton(m_buttonMenu, "Restore", {m_size.width - 27, 14}, 0.3f, this, menu_selector(FrameStepperSettingsLayer::onRestore));
 
 		return true;
 	}

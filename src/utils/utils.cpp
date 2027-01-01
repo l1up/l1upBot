@@ -240,22 +240,6 @@ std::string Utils::formatTime(std::time_t time) {
     return text;
 }
 
-std::vector<std::string> Utils::splitByChar(std::string str, char splitChar) {
-    std::vector<std::string> strs;
-    strs.reserve(std::count(str.begin(), str.end(), splitChar) + 1);
-
-    size_t start = 0;
-    size_t end = str.find(splitChar);
-    while (end != std::string::npos) {
-        strs.emplace_back(str.substr(start, end - start));
-        start = end + 1;
-        end = str.find(splitChar, start);
-    }
-    strs.emplace_back(str.substr(start));
-
-    return strs;
-}
-
 std::string Utils::getTexture() {
     cocos2d::ccColor3B color = Mod::get()->getSettingValue<cocos2d::ccColor3B>("background_color");
     
@@ -276,6 +260,13 @@ std::string Utils::getSimplifiedString(std::string str) {
         if (str.back() == '.') str.pop_back();
 
     return str;
+}
+
+cocos2d::CCDrawNode* Utils::createDrawNode() {
+    auto* node = new cocos2d::CCDrawNode();
+    node->init();
+    node->setBlendFunc({ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA });
+    return node;
 }
 
 void Utils::setBackgroundColor(cocos2d::CCRGBAProtocol* bg) {

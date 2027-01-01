@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Geode/ui/GeodeUI.hpp>
-#include "../includes.hpp"
+#include "popup.hpp"
 
 #include "load_macro_layer.hpp"
 #include "render_settings_layer.hpp"
@@ -11,7 +11,6 @@
 enum InputType {
 	None,
 	Settings,
-	Autosave,
 	Seed,
 	Tps,
 	Speed,
@@ -25,14 +24,13 @@ struct RecordSetting {
 	InputType input;
 	float labelScale = 0.325f;
 	cocos2d::SEL_MenuHandler callback = nullptr;
-	bool disabled = false;
 };
 
 const float ySettingPositions[6]{
 	76.5f, 47.5f, 18.5f, -11.5f, -40.5f, -69.5f
 };
 
-class RecordLayer : public geode::Popup, public compat::InputOwner {
+class RecordLayer : public BotPopup {
 public:
 	CCMenuItemToggler* recording = nullptr;
 	CCMenuItemToggler* playing = nullptr;
@@ -40,17 +38,12 @@ public:
 	CCMenuItemToggler* frameStepperToggle = nullptr;
 	CCMenuItemToggler* renderToggle = nullptr;
 
-	CCLabelBMFont* actionsLabel = nullptr;
 	CCLabelBMFont* tpsLabel = nullptr;
-	CCLabelBMFont* fpsLabel = nullptr;
 	CCLabelBMFont* warningLabel = nullptr;
 	CCLabelBMFont* versionLabel = nullptr;
 	CCNode* versionStatus = nullptr;
 
 	CCSprite* warningSprite = nullptr;
-
-	CCMenuItemSpriteExtra* FPSLeft = nullptr;
-	CCMenuItemSpriteExtra* FPSRight = nullptr;
 
 	CCTextInputNode* widthInput = nullptr;
 	CCTextInputNode* heightInput = nullptr;
@@ -119,13 +112,9 @@ public:
 
 	void openPresets(CCObject*);
 
-	void onAutosaves(CCObject*);
-
 	void goToSettingsPage(int page);
 
-	void loadSetting(RecordSetting sett, float yPos);
-
-	void setToggleMember(CCMenuItemToggler* toggle, std::string id);
+	void loadSetting(RecordSetting const& sett, float yPos);
 
 	void onEditMacro(CCObject*);
 
@@ -137,8 +126,6 @@ public:
 
 	void openKeybinds(CCObject*);
 
-	void toggleFPS(bool on);
-
 	void onDiscord(CCObject*);
 
 	void onUpdate(CCObject*);
@@ -146,7 +133,5 @@ public:
 	void updateVersionStatus();
 
 	void updateTPS(bool refreshInput = true);
-
-	void showKeybindsWarning();
 
 };

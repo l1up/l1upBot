@@ -1,7 +1,8 @@
 #pragma once
-#include "../includes.hpp"
 
-class SaveMacroLayer : public geode::Popup {
+#include "popup.hpp"
+
+class SaveMacroLayer : public BotPopup {
 
     TextInput* authorInput = nullptr;
     TextInput* descInput = nullptr;
@@ -15,55 +16,30 @@ private:
         Utils::setBackgroundColor(m_bgSprite);
 
         setTitle("Save Macro");
-
-        cocos2d::CCPoint offset = (CCDirector::sharedDirector()->getWinSize() - m_mainLayer->getContentSize()) / 2;
-        m_mainLayer->setPosition(m_mainLayer->getPosition() - offset);
-        m_closeBtn->setPosition(m_closeBtn->getPosition() + offset);
-        m_bgSprite->setPosition(m_bgSprite->getPosition() + offset);
-        m_title->setPosition(m_title->getPosition() + offset);
+        centerContent();
 
         CCMenu* menu = CCMenu::create();
         m_mainLayer->addChild(menu);
+
+        nameInput = TextInput::create(104, "Name", "chatFont.fnt");
+        nameInput->setPosition({ -61, 42 });
+        nameInput->setString(Global::get().macro.levelInfo.name);
+        menu->addChild(nameInput);
 
         authorInput = TextInput::create(104, "Author", "chatFont.fnt");
         authorInput->setPosition({ 61, 42 });
         authorInput->setString(GJAccountManager::sharedState()->m_username.c_str());
         menu->addChild(authorInput);
-
-        CCLabelBMFont* lbl = CCLabelBMFont::create("(optional)", "chatFont.fnt");
-        lbl->setPosition({ 61, 20 });
-        lbl->setOpacity(73);
-        lbl->setScale(0.575);
-        menu->addChild(lbl);
-
-        nameInput = TextInput::create(104, "Name", "chatFont.fnt");
-        nameInput->setPosition({ -61, 42 });
-
-        nameInput->setString(Global::get().macro.levelInfo.name);
-
-        menu->addChild(nameInput);
+        ui::label(menu, "(optional)", { 61, 20 }, 0.575f, 73, "chatFont.fnt");
 
         descInput = TextInput::create(226, "Description (optional)", "chatFont.fnt");
         descInput->setPositionY(-8);
         menu->addChild(descInput);
 
-        ButtonSprite* spr = ButtonSprite::create("Save");
-        spr->setScale(0.725f);
-        CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(SaveMacroLayer::onSave));
-        btn->setPositionY(-56);
-        menu->addChild(btn);
+        ui::textButton(menu, "Save", { 0, -56 }, 0.725f, this, menu_selector(SaveMacroLayer::onSave));
 
-        CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
-        CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-        jsonToggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, nullptr);
-        jsonToggle->setPosition({ -124, -78 });
-        jsonToggle->setScale(0.575);
-        menu->addChild(jsonToggle);
-
-        lbl = CCLabelBMFont::create("JSON", "bigFont.fnt");
-        lbl->setPosition({ -97, -77.5 });
-        lbl->setScale(0.375);
-        menu->addChild(lbl);
+        jsonToggle = ui::toggle(menu, { -124, -78 }, 0.575f, this, nullptr);
+        ui::label(menu, "JSON", { -97, -77.5f }, 0.375f);
 
         return true;
     }

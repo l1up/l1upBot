@@ -11,9 +11,7 @@
 #include <Geode/modify/CCCircleWave.hpp>
 #include <Geode/utils/web.hpp>
 
-#include <sstream>
 #include <filesystem>
-#include <fstream>
 
 class $modify(CCParticleSystemQuad) {
 
@@ -50,12 +48,7 @@ class $modify(PlayLayer) {
     // The end screen leaves without the pause menu.
     void onQuit() {
         PlayLayer::onQuit();
-
-        Loader::get()->queueInMainThread([] {
-            auto& r = Global::get().renderer;
-            if (r.recording) r.stop();
-            if (r.recordingAudio) r.stopAudio("the level was closed");
-        });
+        Renderer::levelClosed();
     }
 
     void showCompleteText() {
@@ -143,16 +136,18 @@ class $modify(GJBaseGameLayer) {
     }
 };
 
-float leftOver = 0.f;
-
-// Nothing is filmed while the audio is recorded, so the level isn't drawn: a heavy
-// one would lag, and the sound with it.
 class $modify(GJBaseGameLayer) {
 
     void visit() {
-        if (!Global::get().renderer.soundOnly() || static_cast<GJBaseGameLayer*>(PlayLayer::get()) != this)
+        auto& r = Global::get().renderer;
+        if ((!r.recording && !r.soundOnly()) || r.renderer.drawing || static_cast<GJBaseGameLayer*>(PlayLayer::get()) != this)
             return GJBaseGameLayer::visit();
 
+        // Drawing the level again just for the screen would cost as much as a frame.
+        if (r.recording) return r.filming ? r.renderer.show() : GJBaseGameLayer::visit();
+
+        // Nothing is filmed while the audio is recorded, so the level isn't drawn: a
+        // heavy one would lag, and the sound with it.
         if (CCNode* lbl = getChildByID("recording-audio-label"_spr))
             lbl->visit();
     }
@@ -169,28 +164,33 @@ class $modify(CCScheduler) {
             if (!r.soundBehind()) CCScheduler::update(std::min(dt, 1.f / 30.f));
             return;
         }
-        if (!r.recording) return CCScheduler::update(dt);
+        PlayLayer* pl = PlayLayer::get();
+        if (!r.recording || !pl || pl->m_isPaused) return CCScheduler::update(dt);
 
         r.changeRes(false);
 
-        using namespace std::literals;
-        
-        float newDt = 1.f / Global::getTPS();
+        // As many steps as fit, whatever the real time: a light level renders faster
+        // than it plays. Showing it costs a picture too, so that isn't done often.
+        using Clock = std::chrono::steady_clock;
+        auto start = Clock::now();
+        float step = 1.f / Global::getTPS();
+        float done = 0.f;
 
-        auto startTime = std::chrono::high_resolution_clock::now();
-        int mult = static_cast<int>((dt + leftOver) / newDt);
+        do {
+            CCScheduler::update(step);
+            done += step;
+        } while (r.recording && Clock::now() - start < std::chrono::milliseconds(45));
 
-        for (int i = 0; i < mult; ++i) {
-            CCScheduler::update(newDt);
-            if (std::chrono::high_resolution_clock::now() - startTime > 33.333ms) {
-                mult = i + 1;
-                break;
-            }
+        // The music goes along, objects that move to it would be out of time.
+        float real = std::chrono::duration<float>(start - r.lastBurst).count();
+        r.lastBurst = start;
+        if (real > 0.f && real < 1.f) {
+            r.pace += (r.lastSteps / real - r.pace) * 0.2f;
+            Global::updatePitch(std::clamp(r.pace, 0.1f, 8.f));
         }
-        
-        leftOver += (dt - newDt * mult);
+        r.lastSteps = done;
 
-        r.changeRes(true);
+        if (r.recording) r.changeRes(true);
     }
 
 };
@@ -282,6 +282,14 @@ bool Renderer::shouldUseAPI() {
 
 #endif
 
+}
+
+void Renderer::levelClosed() {
+    Loader::get()->queueInMainThread([] {
+        auto& r = Global::get().renderer;
+        if (r.recording) r.stop();
+        if (r.recordingAudio) r.stopAudio("the level was closed");
+    });
 }
 
 bool Renderer::toggle() {
@@ -409,9 +417,12 @@ void Renderer::start() {
     frameHasData = false;
     writerDone = false;
     saving = true;
-    levelFinished = false;
     startedAudio = false;
     filmed = 0;
+    filming = false;
+    pace = 1.f;
+    lastSteps = 0.f;
+    lastBurst = {};
     timeAfter = 0.f;
     finishFrame = 0;
     pauseAttempts = 0;
@@ -795,6 +806,10 @@ void Renderer::start() {
 }
 
 void Renderer::stop(int frame) {
+    // The last frames are still on the graphics card.
+    while (renderer.hasFrames()) handOver();
+    filming = false;
+
     renderedFrames.clear();
     finishFrame = Global::getCurrentFrame() + Global::get().deathOffset;
     pause = true;
@@ -817,7 +832,6 @@ void Renderer::stop(int frame) {
         }
         else if (pl->m_levelEndAnimationStarted) {
             finishFrame = 0;
-            levelFinished = true;
         }
 
     } else
@@ -855,120 +869,132 @@ void Renderer::changeRes(bool og) {
 }
 
 void MyRenderTexture::end() {
-    if (fbo != 0) {
-#ifdef GEODE_IS_WINDOWS
-        if (!Global::get().renderer.usingApi) glDeleteFramebuffersEXT(1, &fbo);
-        else
-#endif
-        glDeleteFramebuffers(1, &fbo);
-        fbo = 0;
-    }
+    if (fbo != 0) glDeleteFramebuffers(1, &fbo);
+    fbo = 0;
 
+#ifdef GEODE_IS_WINDOWS
+    if (buffers[0] != 0) glDeleteBuffers(bufferCount, buffers);
+    buffers[0] = 0;
+#endif
+
+    CC_SAFE_RELEASE_NULL(preview);
     CC_SAFE_RELEASE_NULL(texture);
 }
 
 void MyRenderTexture::begin() {
     end();
+    written = pending = 0;
 
-    if (Global::get().renderer.usingApi) {
-        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
+    int oldFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
 
-        texture = new CCTexture2D();
-        {
-            std::unique_ptr<char, void(*)(void*)> data(static_cast<char*>(malloc(width * height * 3)), free);
-            memset(data.get(), 0, width * height * 3);
-            texture->initWithData(data.get(), kCCTexture2DPixelFormat_RGB888, width, height, CCSize(static_cast<float>(width), static_cast<float>(height)));
-        }
+    texture = new CCTexture2D();
+    {
+        std::vector<char> black(static_cast<size_t>(width) * height * 3);
+        texture->initWithData(black.data(), kCCTexture2DPixelFormat_RGB888, width, height, CCSize(static_cast<float>(width), static_cast<float>(height)));
+    }
 
-        glGetIntegerv(GL_RENDERBUFFER_BINDING, &old_rbo);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture->getName(), 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
 
-        glGenFramebuffers(1, &fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    // Shows the last frame on screen. OpenGL draws upside down into a texture.
+    preview = CCSprite::createWithTexture(texture);
+    preview->setFlipY(true);
+    preview->retain();
 
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, texture->getName(), 0);
-
-        texture->setAliasTexParameters();
-
-        glBindRenderbuffer(GL_RENDERBUFFER, old_rbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
 #ifdef GEODE_IS_WINDOWS
-    } else {
-        glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &old_fbo);
-
-        texture = new CCTexture2D();
-        {
-            auto data = malloc(width * height * 3);
-            memset(data, 0, width * height * 3);
-            texture->initWithData(data, kCCTexture2DPixelFormat_RGB888, width, height, CCSize(static_cast<float>(width), static_cast<float>(height)));
-            free(data);
-        }
-
-        glGetIntegerv(GL_RENDERBUFFER_BINDING_EXT, &old_rbo);
-
-        glGenFramebuffersEXT(1, &fbo);
-        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, fbo);
-
-        glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, texture->getName(), 0);
-
-        texture->setAliasTexParameters();
-
-        glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, old_rbo);
-        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, old_fbo);
+    glGenBuffers(bufferCount, buffers);
+    for (unsigned buffer : buffers) {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+        glBufferData(GL_PIXEL_PACK_BUFFER, static_cast<size_t>(width) * height * 4, nullptr, GL_STREAM_READ);
     }
-#else
-    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 #endif
 }
 
-void MyRenderTexture::capture(std::mutex& lock, std::vector<uint8_t>& data, volatile bool& hasData) {
-    CCDirector* director = CCDirector::sharedDirector();
-    PlayLayer* pl = PlayLayer::get();
+void MyRenderTexture::draw(PlayLayer* pl) {
+    int oldFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, width, height);
+    glClear(GL_COLOR_BUFFER_BIT);
 
-    if (Global::get().renderer.usingApi) {
-        glViewport(0, 0, width, height);
-        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    drawing = true;
+    pl->visit();
+    drawing = false;
 
-        pl->visit();
-
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        lock.lock();
-        hasData = true;
-        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, data.data());
-        lock.unlock();
-
-        glBindFramebuffer(GL_FRAMEBUFFER, old_fbo);
-        director->setViewport();
 #ifdef GEODE_IS_WINDOWS
-    } else {
-        glViewport(-1, 1.0, width, height);
-        glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &old_fbo);
-        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, fbo);
-
-        pl->visit();
-
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        lock.lock();
-        hasData = true;
-        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, data.data());
-        lock.unlock();
-
-        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, old_fbo);
-        director->setViewport();
-    }
-#else
-    }
+    // Only asks for the picture. The graphics card copies it while the game goes on
+    // with the next one, and BGRA is the way it has it already.
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[written++ % bufferCount]);
+    glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    pending++;
 #endif
+
+    glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
+    CCDirector::sharedDirector()->setViewport();
+}
+
+void MyRenderTexture::read(std::vector<uint8_t>& rgb) {
+#ifdef GEODE_IS_WINDOWS
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[(written - pending--) % bufferCount]);
+
+    if (auto* from = static_cast<uint8_t const*>(glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY))) {
+        uint8_t* to = rgb.data();
+        size_t count = static_cast<size_t>(width) * height;
+
+        // Each write is a byte too long, the last one wouldn't fit.
+        for (size_t i = 0; i + 1 < count; i++, from += 4, to += 3) {
+            uint32_t pixel;
+            std::memcpy(&pixel, from, 4);
+            pixel = ((pixel >> 16) & 0xFF) | (pixel & 0xFF00) | ((pixel & 0xFF) << 16);
+            std::memcpy(to, &pixel, 4);
+        }
+        to[0] = from[2];
+        to[1] = from[1];
+        to[2] = from[0];
+
+        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+#else
+    int oldFbo = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
+#endif
+}
+
+void MyRenderTexture::show() {
+    auto screen = CCDirector::sharedDirector()->getWinSize();
+    auto size = preview->getContentSize();
+    preview->setPosition(screen / 2.f);
+    preview->setScale(std::min(screen.width / size.width, screen.height / size.height));
+    preview->visit();
 }
 
 void Renderer::captureFrame() {
+    Interface::updateOverlays();
+    renderer.draw(PlayLayer::get());
+    filming = true;
+
+    if (renderer.full()) handOver();
+}
+
+// Gives the oldest frame to the writer's thread, once that took the one before.
+void Renderer::handOver() {
     {
         std::unique_lock guard(lock);
         frameSignal.wait(guard, [this] { return !frameHasData || writerDone; });
-        if (writerDone) return;
+        renderer.read(currentFrame);
+        frameHasData = !writerDone;
     }
-
-    renderer.capture(lock, currentFrame, frameHasData);
     frameSignal.notify_all();
 }
 
@@ -1003,7 +1029,6 @@ void Renderer::handleDeadRecording(PlayLayer* pl, int frame, float dt) {
 
 void Renderer::handleRecording(PlayLayer* pl, int frame) {
     if (!pl) return stop(frame);
-    isPlatformer = pl->m_levelSettings->m_platformerMode;
     if (dontRender || pl->m_player1->m_isDead) return;
 
     auto& g = Global::get();
@@ -1024,7 +1049,6 @@ void Renderer::handleRecording(PlayLayer* pl, int frame) {
         float dt = 1.f / static_cast<double>(fps);
         if (pl->m_hasCompletedLevel) {
             timeAfter += dt;
-            levelFinished = true;
         }
 
         float time = pl->m_gameState.m_levelTime + extra_t - lastFrame_t;

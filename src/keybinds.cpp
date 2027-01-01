@@ -1,53 +1,40 @@
 
 #include "includes.hpp"
 #include "ui/record_layer.hpp"
-#include "ui/game_ui.hpp"
-#include "ui/macro_editor.hpp"
-#include "ui/render_settings_layer.hpp"
-#include "hacks/layout_mode.hpp"
 #include "hacks/show_trajectory.hpp"
 #include "hacks/frame_stepper.hpp"
 
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
-#include <Geode/modify/CCTouchDispatcher.hpp>
 
 #include <Geode/loader/SettingV3.hpp>
 
-const std::vector<std::string> keybindIDs = {
-    "open_menu", "toggle_recording", "toggle_playing",
-    "toggle_render", "show_trajectory", "toggle_frame_stepper", "step_frame"
-};
+namespace {
+
+  // GD's own player controls (they can't be read from the game): where a key is in
+  // Global::heldButtons, or -1.
+  int heldIndex(enumKeyCodes key) {
+    switch (key) {
+      case enumKeyCodes::KEY_Space:
+      case enumKeyCodes::KEY_W: return 0;
+      case enumKeyCodes::KEY_A: return 1;
+      case enumKeyCodes::KEY_D: return 2;
+      case enumKeyCodes::KEY_Up: return 3;
+      case enumKeyCodes::KEY_Left: return 4;
+      case enumKeyCodes::KEY_Right: return 5;
+      default: return -1;
+    }
+  }
+
+}
 
 class $modify(CCKeyboardDispatcher) {
   bool dispatchKeyboardMSG(enumKeyCodes key, bool isKeyDown, bool isKeyRepeat, double timestamp) {
-  
-    auto& g = Global::get();
-
     // A text input whose screen closed while it was focused would keep eating
     // keys; let go of it before this key is handled.
     Global::releaseInputFocus(true);
 
-    int keyInt = static_cast<int>(key);
-    if (g.allKeybinds.contains(keyInt) && !isKeyRepeat) {
-      for (size_t i = 0; i < 6; i++) {
-        if (std::find(g.keybinds[i].begin(), g.keybinds[i].end(), keyInt) != g.keybinds[i].end())
-          g.heldButtons[i] = isKeyDown;
-      }
-    }
-
-    // if (key == enumKeyCodes::KEY_L && !isKeyRepeat && isKeyDown) {
-    // }
-
-    // if (key == enumKeyCodes::KEY_F && !isKeyRepeat && isKeyDown && PlayLayer::get()) {
-    //   log::debug("POS DEBUG {}", PlayLayer::get()->m_player1->getPosition());
-    //   log::debug("POS2 DEBUG {}", PlayLayer::get()->m_player2->getPosition());
-    // }
-
-
-    // if (key == enumKeyCodes::KEY_J && !isKeyRepeat && isKeyDown && PlayLayer::get()) {
-    //   std::string str = ZipUtils::decompressString(PlayLayer::get()->m_level->m_levelString.c_str(), true, 0);
-    //   log::debug("{}", str);
-    // }
+    if (int index = heldIndex(key); index != -1 && !isKeyRepeat)
+      Global::get().heldButtons[index] = isKeyDown;
 
     return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
   }
@@ -100,35 +87,27 @@ static void onKeybind(std::string_view id, bool down) {
   if (id == "step_frame")
     FrameStepper::press();
 
+  auto* menu = static_cast<RecordLayer*>(g.layer);
+
   if (id == "show_trajectory") {
-    g.mod->setSavedValue("macro_show_trajectory", !g.mod->getSavedValue<bool>("macro_show_trajectory"));
+    g.showTrajectory = !g.showTrajectory;
+    g.mod->setSavedValue("macro_show_trajectory", g.showTrajectory);
 
-    if (g.layer) {
-      if (static_cast<RecordLayer*>(g.layer)->trajectoryToggle)
-        static_cast<RecordLayer*>(g.layer)->trajectoryToggle->toggle(g.mod->getSavedValue<bool>("macro_show_trajectory"));
-    }
-
-    g.showTrajectory = g.mod->getSavedValue<bool>("macro_show_trajectory");
+    if (menu && menu->trajectoryToggle) menu->trajectoryToggle->toggle(g.showTrajectory);
     if (!g.showTrajectory) ShowTrajectory::trajectoryOff();
   }
 
   if (id == "toggle_render" && PlayLayer::get()) {
-    bool result = Renderer::toggle();
-
-    if (result && Global::get().renderer.recording)
+    if (Renderer::toggle() && g.renderer.recording)
       Notification::create("Started Rendering", NotificationIcon::Info)->show();
 
-    if (g.layer) {
-      if (static_cast<RecordLayer*>(g.layer)->renderToggle)
-        static_cast<RecordLayer*>(g.layer)->renderToggle->toggle(Global::get().renderer.recording);
-    }
-
+    if (menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.recording);
   }
-
 }
 
 $execute {
-  for (auto const& id : keybindIDs) {
+  for (std::string id : { "open_menu", "toggle_recording", "toggle_playing", "toggle_render",
+                         "show_trajectory", "toggle_frame_stepper", "step_frame" }) {
     listenForKeybindSettingPresses(id, [id](Keybind const&, bool down, bool repeat, double) {
       if (repeat) return;
       onKeybind(id, down);

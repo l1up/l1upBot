@@ -2,17 +2,12 @@
 
 #include "../includes.hpp"
 #include "../practice_fixes/practice_fixes.hpp"
-#include "layout_mode.hpp"
 
 #include <chrono>
 #include <map>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
-
-const std::unordered_set<int> portalIDs = { 101, 99, 11, 10, 200, 201, 202, 203, 1334 };
-const std::unordered_set<int> collectibleIDs = { 1329,1275,1587,1589,1598,1614,3601,4401,4402,4403,4404,4405,4406,4407,4408,4409,4410,4411,4412,4413,4414,4415,4416,4417,4418,4419,4420,4421,4422,4423,4424,4425,4426,4427,4428,4429,4430,4431,4432,4433,4434,4435,4436,4437,4438,4439,4440,4441,4442,4443,4444,4445,4446,4447,4448,4449,4450,4451,4452,4453,4454,4455,4456,4457,4458,4459,4460,4461,4462,4463,4464,4465,4466,4467,4468,4469,4470,4471,4472,4473,4474,4475,4476,4477,4478,4479,4480,4481,4482,4483,4484,4485,4486,4487,4488,4538,4489,4490,4491,4492,4493,4494,4495,4496,4497,4537,4498,4499,4500,4501,4502,4503,4504,4505,4506,4507,4508,4509,4510,4511,4512,4513,4514,4515,4516,4517,4518,4519,4520,4521,4522,4523,4524,4525,4526,4527,4528,4529,4530,4531,4532,4533,4534,4535,4536,4539 };
-const std::unordered_set<int> objectTypes = { 0, 2, 47, 25 };
 
 // GameObjectType values the simulation reacts to. Kept as plain ints so the
 // header does not depend on the enum being visible everywhere.
@@ -30,6 +25,22 @@ namespace trajtype {
             || type == 35 || type == 37 || type == 38 || type == 43;
     }
 
+    // By object ID: size, gravity and speed portals.
+    inline bool isValuePortal(int id) {
+        return id == 101 || id == 99 || id == 11 || id == 10 || (id >= 200 && id <= 203) || id == 1334;
+    }
+
+    // By object ID: coins, keys and the like.
+    inline bool isCollectible(int id) {
+        return (id >= 4401 && id <= 4539) || id == 1329 || id == 1275 || id == 1587 || id == 1589
+            || id == 1598 || id == 1614 || id == 3601;
+    }
+
+    // Solids, slopes and hazards.
+    inline bool isSolidOrDeadly(int type) {
+        return type == 0 || type == 2 || type == 25 || type == 47;
+    }
+
     // Game-mode portals: ship, cube, ball, ufo, wave, robot, spider, swing.
     inline bool isModePortal(int type) {
         return type == 5 || type == 6 || type == 16 || type == 19
@@ -37,21 +48,6 @@ namespace trajtype {
     }
 
 }
-
-class TrajectoryNode : public cocos2d::CCDrawNode {
-public:
-    static TrajectoryNode* create() {
-        TrajectoryNode* ret = new TrajectoryNode();
-        if (ret->init()) {
-            ret->autorelease();
-            return ret;
-        }
-
-        delete ret;
-        return nullptr;
-
-    }
-};
 
 class ShowTrajectory {
 
@@ -67,17 +63,11 @@ public:
 
     void updateMergedColor();
 
-    void setColor1(cocos2d::ccColor3B color);
-
-    void setColor2(cocos2d::ccColor3B color);
-
     static void trajectoryOff();
 
     static cocos2d::CCDrawNode* trajectoryNode();
 
     static void updateTrajectory(PlayLayer* pl);
-
-    static CCDrawNode* createNode();
 
     // What a line does with the button.
     enum class Press {
@@ -220,10 +210,8 @@ public:
     PlayerObject* fakePlayer2 = nullptr;
 
     bool creatingTrajectory = false;
-    bool miniScale = false;
 
     float deathRotation = 0.f;
-    float delta = 0.25f;
 
     int length = 312;
 

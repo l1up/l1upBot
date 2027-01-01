@@ -1,7 +1,9 @@
-#include "../includes.hpp"
+#pragma once
+
+#include "popup.hpp"
 #include "../hacks/show_trajectory.hpp"
 
-class TrajectorySettingsLayer : public geode::Popup, public compat::InputOwner {
+class TrajectorySettingsLayer : public BotPopup {
 
 public:
 
@@ -39,110 +41,47 @@ private:
 	TextInput* input = nullptr;
 
 	CCMenuItemToggler* flagToggles[flagCount] = {};
-	
-	void addLabel(const char* text, float x, float y) {
-		CCLabelBMFont* lbl = CCLabelBMFont::create(text, "bigFont.fnt");
-		lbl->setPosition({x, y});
-		lbl->setScale(0.35f);
-		m_mainLayer->addChild(lbl);
-	}
 
-	CCMenuItemToggler* addToggle(float x, float y, SEL_MenuHandler callback, bool value) {
-		CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
-		CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-
-		CCMenuItemToggler* toggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, callback);
-		toggle->setPosition({x, y});
-		toggle->setScale(0.5f);
-		toggle->toggle(value);
-		m_buttonMenu->addChild(toggle);
-		return toggle;
+	ColorChannelSprite* addColor(float x, cocos2d::ccColor4F color, int tag) {
+		auto* sprite = ColorChannelSprite::create();
+		sprite->setColor(ShowTrajectory::ccc3BFromccc4F(color));
+		ui::button(m_buttonMenu, sprite, {x, 243}, 0.5f, this, menu_selector(TrajectorySettingsLayer::openColorPicker))->setTag(tag);
+		return sprite;
 	}
 
 	bool setup() {
 		setTitle("Show Trajectory");
-
 		Utils::setBackgroundColor(m_bgSprite);
 
+		auto& t = ShowTrajectory::get();
 		float left = 68.f;
+		float center = m_size.width / 2.f;
 		float right = m_size.width - 68.f;
 
-		// Colors
-		addLabel("Primary Color", left, 260);
-		addLabel("Secondary Color", right, 260);
+		ui::label(m_mainLayer, "Primary Color", {left, 260}, 0.35f);
+		ui::label(m_mainLayer, "Secondary Color", {right, 260}, 0.35f);
+		color1 = addColor(left, t.color1, 1);
+		color2 = addColor(right, t.color2, 2);
 
-		color1 = ColorChannelSprite::create();
-		color1->setColor(ShowTrajectory::ccc3BFromccc4F(ShowTrajectory::get().color1));
-		color1->setScale(0.5f);
+		ui::label(m_mainLayer, "Trajectory Length", {left, 211}, 0.35f);
+		input = numberInput(m_mainLayer, {left, 190}, 50.f, 0.65f, Mod::get()->getSavedValue<std::string>("trajectory_length"),
+			"0123456789", 0, [this] { onTextChanged(); });
 
-		CCMenuItemSpriteExtra* colorButton = CCMenuItemSpriteExtra::create(
-			color1,
-			this,
-			menu_selector(TrajectorySettingsLayer::openColorPicker)
-		);
-		colorButton->setPosition({left, 243});
-		colorButton->setTag(1);
-		m_buttonMenu->addChild(colorButton);
+		ui::label(m_mainLayer, "Both Sides (Plat.)", {right, 211}, 0.35f);
+		ui::toggle(m_buttonMenu, {right, 190}, 0.5f, this, menu_selector(TrajectorySettingsLayer::onToggle), Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
 
-		color2 = ColorChannelSprite::create();
-		color2->setColor(ShowTrajectory::ccc3BFromccc4F(ShowTrajectory::get().color2));
-		color2->setScale(0.5f);
+		// Which players get a line, what the simulation reacts to, how hazards are
+		// checked and the developer log.
+		CCPoint const places[flagCount] = { {left, 142}, {right, 142}, {52.f, 94}, {center, 94}, {m_size.width - 52.f, 94}, {left, 45}, {right, 45} };
 
-		colorButton = CCMenuItemSpriteExtra::create(
-			color2,
-			this,
-			menu_selector(TrajectorySettingsLayer::openColorPicker)
-		);
-		colorButton->setPosition({right, 243});
-		m_buttonMenu->addChild(colorButton);
-
-		// Length / both sides
-		addLabel("Trajectory Length", left, 211);
-
-		input = TextInput::create(50.f, "0");
-		input->setPosition({left, 190});
-		input->setScale(0.65f);
-		compat::setInputFilter(input, "0123456789");
-		compat::onInputChanged(this, input, [this](std::string const&) { onTextChanged(); });
-		input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
-		m_mainLayer->addChild(input);
-
-		addLabel("Both Sides (Plat.)", right, 211);
-		addToggle(right, 190, menu_selector(TrajectorySettingsLayer::onToggle), Mod::get()->getSavedValue<bool>("macro_trajectory_both_sides"));
-
-		// Which players get a line
-		addLabel("Player 1", left, 162);
-		addLabel("Player 2", right, 162);
-
-		// What the simulation reacts to
-		float cols[3] = { 52.f, m_size.width / 2.f, m_size.width - 52.f };
-		for (int i = 2; i < 5; i++)
-			addLabel(flags[i].label, cols[i - 2], 113);
-
-		// How hazards are checked, and the developer log
-		addLabel("Game Hazards", left, 64);
-		addLabel("Debug Log", right, 64);
-
-		auto& t = ShowTrajectory::get();
 		for (int i = 0; i < flagCount; i++) {
-			float x = i == 0 ? left : i == 1 ? right : i < 5 ? cols[i - 2] : (i == 5 ? left : right);
-			float y = i < 2 ? 142 : i < 5 ? 94 : 45;
-
-			flagToggles[i] = addToggle(x, y, menu_selector(TrajectorySettingsLayer::onFlag), t.*(flags[i].member));
+			ui::label(m_mainLayer, flags[i].label, {places[i].x, places[i].y + (i < 2 ? 20 : 19)}, 0.35f);
+			flagToggles[i] = ui::toggle(m_buttonMenu, places[i], 0.5f, this, menu_selector(TrajectorySettingsLayer::onFlag), t.*(flags[i].member));
 			flagToggles[i]->setTag(i);
 		}
 
-		ButtonSprite* btnSpr = ButtonSprite::create("Ok");
-		btnSpr->setScale(0.73f);
-		CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(TrajectorySettingsLayer::onClose));
-		btn->setPosition({m_size.width / 2, 23});
-		m_buttonMenu->addChild(btn);
-
-		btnSpr = ButtonSprite::create("Restore");
-		btnSpr->setScale(0.3f);
-		btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(TrajectorySettingsLayer::onRestore));
-		btn->setPosition({m_size.width - 27, 14});
-		m_buttonMenu->addChild(btn);
+		ui::textButton(m_buttonMenu, "Ok", {center, 23}, 0.73f, this, menu_selector(TrajectorySettingsLayer::onClose));
+		ui::textButton(m_buttonMenu, "Restore", {m_size.width - 27, 14}, 0.3f, this, menu_selector(TrajectorySettingsLayer::onRestore));
 
 		return true;
 	}
@@ -202,8 +141,10 @@ private:
 		std::string str = input->getString();
 		int length = geode::utils::numFromString<int>(str).unwrapOr(0);
 
-		if (length > 2560 || length < 1 || str.empty()) 
-			return input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length").c_str());
+		// Emptied to type a new one: the last length stays until there is one.
+		if (length < 1) return;
+		if (length > 2560)
+			return input->setString(Mod::get()->getSavedValue<std::string>("trajectory_length"));
 
 		ShowTrajectory::get().length = length;
 		Mod::get()->setSavedValue("trajectory_length", str);

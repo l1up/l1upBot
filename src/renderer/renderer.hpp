@@ -13,13 +13,37 @@ enum AudioMode {
 
 class MyRenderTexture {
 public:
-    unsigned width, height;
-    int old_fbo, old_rbo;
-    unsigned fbo = 0;
-    geode::prelude::CCTexture2D* texture = nullptr;
+    // All of it is for the main thread only.
+    unsigned width = 0, height = 0;
+    bool drawing = false;
+
     void begin();
-    void end(); // gives the video memory back; main thread only
-    void capture(std::mutex& lock, std::vector<uint8_t>& data, volatile bool& lul);
+    void end(); // gives the video memory back
+
+    void draw(PlayLayer* pl);
+    void show(); // the last frame, on screen
+
+    // Frames that are drawn and not read yet. On Windows a few wait their turn, so the
+    // game doesn't have to stand still until the graphics card is done with one.
+#ifdef GEODE_IS_WINDOWS
+    static constexpr int bufferCount = 3;
+    bool full() const { return pending == bufferCount; }
+    bool hasFrames() const { return pending > 0; }
+#else
+    bool full() const { return true; }
+    bool hasFrames() const { return false; }
+#endif
+    void read(std::vector<uint8_t>& rgb); // the oldest one
+
+private:
+    unsigned fbo = 0;
+    cocos2d::CCTexture2D* texture = nullptr;
+    cocos2d::CCSprite* preview = nullptr;
+    unsigned written = 0;
+    unsigned pending = 0;
+#ifdef GEODE_IS_WINDOWS
+    unsigned buffers[bufferCount] = {};
+#endif
 };
 
 class Renderer {
@@ -28,7 +52,6 @@ public:
     Renderer() : width(1920), height(1080), fps(60) {}
 
     volatile bool frameHasData;
-    bool levelFinished = false;
     bool recording = false;
     bool pause = false;
     int audioMode = 0;
@@ -42,7 +65,6 @@ public:
     bool dontRecordAudio = false;
     bool recordingAudio = false;
     bool startedAudio = false;
-    bool isPlatformer = false;
     int finishFrame = 0;
     int levelStartFrame = 0;
 
@@ -78,7 +100,7 @@ public:
     std::condition_variable frameSignal;
     bool writerDone = false;             // nobody takes frames any more
     std::atomic<bool> saving = false;    // the last render's thread is still at work
-    std::string codec = "", bitrate = "12M", extraArgs = "", videoArgs = "", extraAudioArgs = "", path = "";
+    std::string codec = "", bitrate = "12M", extraArgs = "", videoArgs = "", extraAudioArgs = "";
     std::string ffmpegPath; // UTF-8
     std::unordered_set<int> renderedFrames;
 
@@ -90,7 +112,13 @@ public:
     // The attempt that only records the audio is running, nobody has to see it.
     bool soundOnly() const { return recordingAudio && startedAudio; }
 
+    bool filming = false;                                       // there's a frame to show
+    float pace = 1.f;                                           // level time per real time
+    float lastSteps = 0.f;
+    std::chrono::steady_clock::time_point lastBurst = {};
+
     void captureFrame();
+    void handOver();
     void changeRes(bool og);
 
     void start();
@@ -109,6 +137,7 @@ public:
     void handleAudioRecording(PlayLayer* pl, int frame);
     
     static bool toggle();
+    static void levelClosed(); // ends a render that is still going
     static bool shouldUseAPI();
     bool tryPause();
 };

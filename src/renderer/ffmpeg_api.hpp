@@ -2,15 +2,9 @@
 
 // Bridge to the FFmpeg API mod (eclipse.ffmpeg-api, optional dependency).
 //
-// Geode v5 rewrote the event system, so the old vendored copy of the FFmpeg API
-// events header no longer compiles (and would no longer talk to the v5 build of
-// the mod anyway). The v5-compatible header ships with FFmpeg API itself and is
-// pulled in by the Geode CLI because the mod is listed as an optional
-// dependency in mod.json.
-//
-// If that header is not available at build time, l1upBot still builds: the API
-// path reports an error at runtime and the ffmpeg.exe path (Windows) keeps
-// working.
+// Its header comes with the mod itself, the Geode CLI downloads it because the mod
+// is a dependency in mod.json. Without it l1upBot still builds: the API path reports
+// an error at runtime and the ffmpeg.exe path (Windows) keeps working.
 
 #if __has_include(<eclipse.ffmpeg-api/include/events.hpp>)
     #include <eclipse.ffmpeg-api/include/events.hpp>
@@ -23,12 +17,26 @@
     #endif
     #define XDBOT_HAS_FFMPEG_API 0
 
-    #include "ffmpeg/render_settings.hpp"
     #include <Geode/Result.hpp>
     #include <filesystem>
     #include <span>
     #include <string>
     #include <vector>
+
+    namespace ffmpeg {
+        enum class PixelFormat { RGB24 };
+
+        struct RenderSettings {
+            PixelFormat m_pixelFormat = PixelFormat::RGB24;
+            std::string m_codec;
+            int64_t m_bitrate = 30000000;
+            uint32_t m_width = 1920;
+            uint32_t m_height = 1080;
+            uint16_t m_fps = 60;
+            std::string m_colorspaceFilters;
+            std::filesystem::path m_outputFile;
+        };
+    }
 
     namespace ffmpeg::events {
         class Recorder {

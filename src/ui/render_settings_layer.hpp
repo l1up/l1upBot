@@ -1,8 +1,8 @@
 #pragma once
 
-#include "../includes.hpp"
+#include "popup.hpp"
 
-class RenderSettingsLayer : public geode::Popup, public compat::InputOwner {
+class RenderSettingsLayer : public BotPopup {
 	
 public:
 

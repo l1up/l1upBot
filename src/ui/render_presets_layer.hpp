@@ -1,7 +1,9 @@
-#include "../includes.hpp"
+#pragma once
+
+#include "popup.hpp"
 #include "record_layer.hpp"
 
-class RenderPresetsLayer : public geode::Popup {
+class RenderPresetsLayer : public BotPopup {
 
 public:
 
@@ -9,79 +11,48 @@ public:
 
 private:
 
+    // What a slot remembers: its name in the slot and the option it belongs to.
+    struct Option { char const* name; char const* key; };
+    static constexpr Option texts[] = {
+        { "width", "render_width2" }, { "height", "render_height" }, { "bitrate", "render_bitrate" }, { "fps", "render_fps" },
+        { "codec", "render_codec" }, { "args", "render_args" }, { "video_args", "render_video_args" }, { "audio_args", "render_audio_args" },
+        { "seconds_after", "render_seconds_after" }, { "fade_in_time", "render_fade_in_time" }, { "fade_out_time", "render_fade_out_time" },
+        { "file_extension", "render_file_extension" }
+    };
+    static constexpr Option flags[] = {
+        { "only_song", "render_only_song" }, { "record_audio", "render_record_audio" }, { "hide_endscreen", "render_hide_endscreen" },
+        { "hide_levelcomplete", "render_hide_levelcomplete" }, { "fade_in", "render_fade_in" }, { "fade_out", "render_fade_out" }
+    };
+    static constexpr Option volumes[] = { { "sfx_volume", "render_sfx_volume" }, { "music_volume", "render_music_volume" } };
+
     bool setup() {
         setTitle("Render Presets");
-
-        CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-        bg->setColor({ 0,0,0 });
-        bg->setOpacity(75);
-        bg->setPosition({m_size.width / 2, 116.5});
-        bg->setContentSize({ 213, 151 });
-        m_mainLayer->addChild(bg);
+        ui::box(m_mainLayer, { m_size.width / 2, 116.5f }, { 213, 151 });
 
         for (int i = 0; i < 5; i++) {
             float height = 170.f - 26.5f * i;
-            std::string id = "render_slot_" + std::to_string(i + 1);
+            std::string id = fmt::format("render_slot_{}", i + 1);
+            bool used = Mod::get()->hasSavedValue(id);
+            auto json = used ? Mod::get()->getSavedValue<matjson::Value>(id) : matjson::Value();
 
-            CCLabelBMFont* lbl = CCLabelBMFont::create(("Slot " + std::to_string(i + 1)).c_str(), "bigFont.fnt");
-            lbl->setPosition({63, height + 5.f});
-            lbl->setScale(0.425f);
-            m_mainLayer->addChild(lbl);
-
-            lbl = CCLabelBMFont::create("1920 x 1080", "chatFont.fnt");
-            lbl->setPosition({63, height - 6.f});
-            lbl->setScale(0.4f);
-            lbl->setOpacity(105);
-            m_mainLayer->addChild(lbl);
+            ui::label(m_mainLayer, fmt::format("Slot {}", i + 1), { 63, height + 5.f }, 0.425f);
+            ui::label(m_mainLayer, used ? json["width"].asString().unwrapOrDefault() + " x " + json["height"].asString().unwrapOrDefault() : "N/A",
+                { 63, height - 6.f }, 0.4f, 105, "chatFont.fnt");
 
             ButtonSprite* spr = ButtonSprite::create("Load");
-            spr->setScale(0.6f);
-            CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(RenderPresetsLayer::onLoad));
-            btn->setPosition({123, height});
-            btn->setID(id.c_str());
-            m_buttonMenu->addChild(btn);
-
-            if (!Mod::get()->hasSavedValue(id)) {
-                lbl->setString("N/A");
-                btn->setEnabled(false);
+            auto* load = ui::button(m_buttonMenu, spr, { 123, height }, 0.6f, this, menu_selector(RenderPresetsLayer::onLoad));
+            load->setID(id.c_str());
+            load->setEnabled(used);
+            if (!used) {
                 spr->getChildByType<CCScale9Sprite>(0)->setOpacity(120);
                 spr->getChildByType<CCLabelBMFont>(0)->setOpacity(120);
-            } else {
-                btn->setEnabled(true);
-                matjson::Value json = Mod::get()->getSavedValue<matjson::Value>(id);
-                lbl->setString((json["width"].asString().unwrapOrDefault() + " x " + json["height"].asString().unwrapOrDefault()).c_str());
             }
 
-
-            spr = ButtonSprite::create("Save");
-            spr->setScale(0.6f);
-            btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(RenderPresetsLayer::onSave));
-            btn->setPosition({183, height});
-            btn->setID(id.c_str());
-            m_buttonMenu->addChild(btn);
+            ui::textButton(m_buttonMenu, "Save", { 183, height }, 0.6f, this, menu_selector(RenderPresetsLayer::onSave))->setID(id.c_str());
         }
 
-        ButtonSprite* btnSpr = ButtonSprite::create("OK");
-        btnSpr->setScale(0.75f);
-        CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(RenderPresetsLayer::onClose));
-        btn->setPosition({m_size.width / 2, 22});
-        m_buttonMenu->addChild(btn);
-
-        CCSprite* spr = CCSprite::createWithSpriteFrameName("GJ_plainBtn_001.png");
-        spr->setScale(0.525f);
-
-        CCSprite* spr2 = CCSprite::createWithSpriteFrameName("folderIcon_001.png");
-        spr2->setPosition(spr->getContentSize() / 2);
-        spr2->setScale(0.7f);
-
-        spr->addChild(spr2);
-        btn = CCMenuItemSpriteExtra::create(
-            spr,
-            this,
-            menu_selector(RenderPresetsLayer::openRendersFolder)
-        );
-        btn->setPosition({18, 18});
-        m_buttonMenu->addChild(btn);
+        ui::textButton(m_buttonMenu, "OK", { m_size.width / 2, 22 }, 0.75f, this, menu_selector(RenderPresetsLayer::onClose));
+        ui::folderButton(m_buttonMenu, { 18, 18 }, 0.525f, this, menu_selector(RenderPresetsLayer::openRendersFolder));
 
         return true;
     }
@@ -106,9 +77,8 @@ private:
     void openRendersFolder(CCObject*) {
         std::filesystem::path path = Utils::getPathSetting("render_folder");
 
-        if (std::filesystem::exists(path))
-            file::openFolder(Utils::fromStd(path));
-        else if (geode::utils::file::createDirectoryAll(Utils::fromStd(path)).isOk())
+        // Nothing happens to it if it's there already.
+        if (geode::utils::file::createDirectoryAll(Utils::fromStd(path)).isOk())
             file::openFolder(Utils::fromStd(path));
         else
             FLAlertLayer::create("Error", "There was an error getting the folder. ID: 4", "Ok")->show();
@@ -122,29 +92,14 @@ private:
 
         matjson::Value json = m->getSavedValue<matjson::Value>(id);
 
-        m->setSavedValue("render_width2", json["width"].asString().unwrapOrDefault());
-        m->setSavedValue("render_height", json["height"].asString().unwrapOrDefault());
-        m->setSavedValue("render_bitrate", json["bitrate"].asString().unwrapOrDefault());
-        m->setSavedValue("render_fps", json["fps"].asString().unwrapOrDefault());
-        m->setSavedValue("render_codec", json["codec"].asString().unwrapOrDefault());
-        m->setSavedValue("render_args", json["args"].asString().unwrapOrDefault());
-        m->setSavedValue("render_video_args", json["video_args"].asString().unwrapOrDefault());
-        m->setSavedValue("render_audio_args", json["audio_args"].asString().unwrapOrDefault());
-        // Slots saved by older versions have this one empty.
-        if (auto seconds = json["seconds_after"].asString().unwrapOrDefault(); !seconds.empty())
-            m->setSavedValue("render_seconds_after", seconds);
-        m->setSavedValue("render_fade_in_time", json["fade_in_time"].asString().unwrapOrDefault());
-        m->setSavedValue("render_fade_out_time", json["fade_out_time"].asString().unwrapOrDefault());
-
-        m->setSavedValue("render_only_song", json["only_song"].asBool().unwrapOrDefault());
-        m->setSavedValue("render_record_audio", json["record_audio"].asBool().unwrapOrDefault());
-        m->setSavedValue("render_hide_endscreen", json["hide_endscreen"].asBool().unwrapOrDefault());
-        m->setSavedValue("render_hide_levelcomplete", json["hide_levelcomplete"].asBool().unwrapOrDefault());
-        m->setSavedValue("render_fade_in", json["fade_in"].asBool().unwrapOrDefault());
-        m->setSavedValue("render_fade_out", json["fade_out"].asBool().unwrapOrDefault());
-
-        m->setSavedValue("render_sfx_volume", json["sfx_volume"].asDouble().unwrapOrDefault());
-        m->setSavedValue("render_music_volume", json["music_volume"].asDouble().unwrapOrDefault());
+        for (auto [name, key] : texts) {
+            auto text = json[name].asString();
+            // Slots saved by older versions have these empty, or not at all.
+            bool canBeEmpty = std::string_view(name) != "seconds_after" && std::string_view(name) != "file_extension";
+            if (text && (canBeEmpty || !text.unwrap().empty())) m->setSavedValue(key, text.unwrap());
+        }
+        for (auto [name, key] : flags) m->setSavedValue(key, json[name].asBool().unwrapOrDefault());
+        for (auto [name, key] : volumes) m->setSavedValue(key, json[name].asDouble().unwrapOrDefault());
 
         update();
     }
@@ -154,27 +109,9 @@ private:
         Mod* m = Mod::get();
         matjson::Value json;
 
-        json["width"] = m->getSavedValue<std::string>("render_width2");
-        json["height"] = m->getSavedValue<std::string>("render_height");
-        json["bitrate"] = m->getSavedValue<std::string>("render_bitrate");
-        json["fps"] = m->getSavedValue<std::string>("render_fps");
-        json["codec"] = m->getSavedValue<std::string>("render_codec");
-        json["args"] = m->getSavedValue<std::string>("render_args");
-        json["video_args"] = m->getSavedValue<std::string>("render_video_args");
-        json["audio_args"] = m->getSavedValue<std::string>("render_audio_args");
-        json["seconds_after"] = m->getSavedValue<std::string>("render_seconds_after");
-        json["fade_in_time"] = m->getSavedValue<std::string>("render_fade_in_time");
-        json["fade_out_time"] = m->getSavedValue<std::string>("render_fade_out_time");
-
-        json["only_song"] = m->getSavedValue<bool>("render_only_song");
-        json["record_audio"] = m->getSavedValue<bool>("render_record_audio");
-        json["hide_endscreen"] = m->getSavedValue<bool>("render_hide_endscreen");
-        json["hide_levelcomplete"] = m->getSavedValue<bool>("render_hide_levelcomplete");
-        json["fade_in"] = m->getSavedValue<bool>("render_fade_in");
-        json["fade_out"] = m->getSavedValue<bool>("render_fade_out");
-
-        json["sfx_volume"] = m->getSavedValue<double>("render_sfx_volume");
-        json["music_volume"] = m->getSavedValue<double>("render_music_volume");
+        for (auto [name, key] : texts) json[name] = m->getSavedValue<std::string>(key);
+        for (auto [name, key] : flags) json[name] = m->getSavedValue<bool>(key);
+        for (auto [name, key] : volumes) json[name] = m->getSavedValue<double>(key);
 
         m->setSavedValue(id, json);
         update();

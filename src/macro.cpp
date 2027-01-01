@@ -2,7 +2,6 @@
 #include "ui/record_layer.hpp"
 #include "ui/game_ui.hpp"
 
-#include <Geode/modify/PlayLayer.hpp>
 
 void Macro::recordAction(int frame, int button, bool player2, bool hold) {
     PlayLayer* pl = PlayLayer::get();
@@ -94,23 +93,12 @@ void Macro::updateInfo(PlayLayer* pl) {
     auto& g = Global::get();
 
     GJGameLevel* level = pl->m_level;
-    if (level->m_lowDetailModeToggled != g.macro.ldm)
-        g.macro.ldm = level->m_lowDetailModeToggled;
+    g.macro.ldm = level->m_lowDetailModeToggled;
+    g.macro.levelInfo.id = level->m_levelID.value();
+    g.macro.levelInfo.name = level->m_levelName;
 
-    int id = level->m_levelID.value();
-    if (id != g.macro.levelInfo.id)
-        g.macro.levelInfo.id = id;
-
-    std::string name = level->m_levelName;
-    if (name != g.macro.levelInfo.name)
-        g.macro.levelInfo.name = name;
-
-    std::string author = GJAccountManager::sharedState()->m_username;
-    if (g.macro.author != author)
-        g.macro.author = author;
-
-    if (g.macro.author == "")
-        g.macro.author = "N/A";
+    g.macro.author = GJAccountManager::sharedState()->m_username;
+    if (g.macro.author.empty()) g.macro.author = "N/A";
 
     g.macro.botInfo.name = l1upBotName;
     g.macro.botInfo.version = Mod::get()->getVersion().toVString();
@@ -118,23 +106,31 @@ void Macro::updateInfo(PlayLayer* pl) {
     g.macro.xdBotMacro = true;
 }
 
+void Macro::matchTPS() {
+    auto& g = Global::get();
+    float tps = std::max(g.macro.framerate, 240.f);
+    if (g.macro.inputs.empty() || std::abs(tps - Global::getTPS()) <= 0.01f) return;
+
+    Global::setTPS(tps);
+    Notification::create(
+        fmt::format("TPS set to {} to match the macro", Utils::getSimplifiedString(fmt::format("{:.2f}", tps))),
+        NotificationIcon::Info, 2.5f
+    )->show();
+}
+
 void Macro::updateTPS() {
     auto& g = Global::get();
 
-    // Playing a macro switches the bot's TPS to the macro's.
-    if (g.state == state::playing && !g.macro.inputs.empty()) {
-        float macroTPS = g.macro.framerate >= 240.f ? g.macro.framerate : 240.f;
-
-        if (std::abs(macroTPS - Global::getTPS()) > 0.01f) {
-            Global::setTPS(macroTPS);
-            Notification::create(
-                fmt::format("TPS set to {} to match the macro", Utils::getSimplifiedString(fmt::format("{:.2f}", macroTPS))),
-                NotificationIcon::Info, 2.5f
-            )->show();
-        }
-    }
-
+    if (g.state == state::playing) matchTPS();
     if (g.layer) static_cast<RecordLayer*>(g.layer)->updateTPS();
+}
+
+std::string Macro::freePath(std::string const& path, std::string const& extension) {
+    std::error_code ec;
+    std::string free = path + extension;
+    for (int i = 1; std::filesystem::exists(Utils::toPath(free), ec); i++)
+        free = fmt::format("{} ({}){}", path, i, extension);
+    return free;
 }
 
 int Macro::save(std::string author, std::string desc, std::string path, bool json, bool overwrite) {
@@ -144,22 +140,7 @@ int Macro::save(std::string author, std::string desc, std::string path, bool jso
 
     std::string extension = json ? ".gdr.json" : ".gdr";
 
-    int iterations = 0;
-    std::error_code ec;
-
-    // Without overwrite, an existing name gets " (1)", " (2)"... appended.
-    while (!overwrite && std::filesystem::exists(Utils::toPath(path + extension), ec)) {
-        iterations++;
-
-        if (iterations > 1) {
-            int length = 3 + std::to_string(iterations - 1).length();
-            path.erase(path.length() - length, length);
-        }
-
-        path += fmt::format(" ({})", std::to_string(iterations));
-    }
-
-    path += extension;
+    path = overwrite ? path + extension : freePath(path, extension);
 
     log::debug("Saving macro to path: {}", path);
 
@@ -222,11 +203,11 @@ Macro Macro::XDtoGDR(std::string const& text) {
         return geode::utils::numFromString<float>(str).unwrapOr(0.f);
     };
 
-    for (std::string& line : Utils::splitByChar(text, '\n')) {
+    for (std::string& line : splitByChar(text, '\n')) {
         while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
         if (line.empty()) continue;
 
-        std::vector<std::string> action = Utils::splitByChar(line, '|');
+        std::vector<std::string> action = splitByChar(line, '|');
 
         if (action.size() < 4) {
             if (action[0] == "android")
@@ -302,19 +283,28 @@ void Macro::resetState(bool cp) {
     Macro::resetVariables();
 }
 
-void Macro::togglePlaying() {
+// Through the menu, open or not, so its checkboxes and everything else agree.
+static void pressMenu(CCMenuItemToggler* RecordLayer::* toggle, void (RecordLayer::* press)(CCObject*), state which) {
     if (Global::hasIncompatibleMods()) return;
 
     auto& g = Global::get();
-    
-    if (g.layer) {
-        static_cast<RecordLayer*>(g.layer)->playing->toggle(Global::get().state != state::playing);
-        static_cast<RecordLayer*>(g.layer)->togglePlaying(nullptr);
-    } else {
-        RecordLayer* layer = RecordLayer::create();
-        layer->togglePlaying(nullptr);
-        layer->onClose(nullptr);
+    if (auto* menu = static_cast<RecordLayer*>(g.layer)) {
+        (menu->*toggle)->toggle(g.state != which);
+        (menu->*press)(nullptr);
+        return;
     }
+
+    RecordLayer* menu = RecordLayer::create();
+    (menu->*press)(nullptr);
+    menu->onClose(nullptr);
+}
+
+void Macro::togglePlaying() {
+    pressMenu(&RecordLayer::playing, &RecordLayer::togglePlaying, state::playing);
+}
+
+void Macro::toggleRecording() {
+    pressMenu(&RecordLayer::recording, &RecordLayer::toggleRecording, state::recording);
 }
 
 void Macro::endContinue() {
@@ -406,19 +396,4 @@ void Macro::finishContinue(PlayLayer* pl) {
         pl->pauseGame(false);
 
     Notification::create("Macro finished, now recording", NotificationIcon::Success, 1.5f)->show();
-}
-
-void Macro::toggleRecording() {
-    if (Global::hasIncompatibleMods()) return;
-    
-    auto& g = Global::get();
-    
-    if (g.layer) {
-        static_cast<RecordLayer*>(g.layer)->recording->toggle(Global::get().state != state::recording);
-        static_cast<RecordLayer*>(g.layer)->toggleRecording(nullptr);
-    } else {
-        RecordLayer* layer = RecordLayer::create();
-        layer->toggleRecording(nullptr);
-        layer->onClose(nullptr);
-    }
 }

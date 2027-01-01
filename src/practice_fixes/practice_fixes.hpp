@@ -1,14 +1,16 @@
+#pragma once
+
 #include "../includes.hpp"
 
 class InputPracticeFixes {
 public:
-    static void applyFixes(PlayLayer* pl, PlayerData p1Data, PlayerData p2Data, int frame);
+    static void applyFixes(PlayLayer* pl, PlayerData const& p1Data, PlayerData const& p2Data, int frame);
 
     static void eraseActions(int frame);
 
     static std::vector<button> findButtons();
 
-    static std::vector<int> fixInputs(std::vector<button> foundButtons, PlayLayer* pl, PlayerData p1Data, PlayerData p2Data, int frame);
+    static std::vector<int> fixInputs(std::vector<button> const& foundButtons, PlayLayer* pl, PlayerData const& p1Data, PlayerData const& p2Data, int frame);
 
 };
 

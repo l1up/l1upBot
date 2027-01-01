@@ -1,10 +1,6 @@
 #pragma once
 
-#include "../includes.hpp"
 #include "record_layer.hpp"
-#include <locale>
-#include <string>
-#include <ctime>
 
 class MacroCell : public CCNode {
 	std::string name;
@@ -39,7 +35,7 @@ public:
 	void selectMacro(bool single);
 };
 
-class LoadMacroLayer : public geode::Popup, public compat::InputOwner {
+class LoadMacroLayer : public BotPopup {
 public:
 
 	geode::Popup* menuLayer = nullptr;

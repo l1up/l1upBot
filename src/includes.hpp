@@ -3,12 +3,10 @@
 #include <Geode/Geode.hpp>
 #include "Compat.hpp"
 #include <Geode/utils/async.hpp>
-// #include <Geode/loader/SettingEvent.hpp>
 
 #include <string>
 #include <thread>
 #include <mutex>
-#include <queue>
 #include <cmath>
 #include <vector>
 
@@ -17,12 +15,8 @@
 
 using namespace geode::prelude;
 
-
-const int indexButton[6] = { 1, 2, 3, 1, 2, 3 };
-
-const std::map<int, int> buttonIndex[2] = { { {1, 0}, {2, 1}, {3, 2} }, { {1, 3}, {2, 4}, {3, 5} } };
-
-const int sidesButtons[4] = { 1, 2, 4, 5 };
+// heldButtons: jump, left and right of player 1, then of player 2.
+constexpr int indexButton[6] = { 1, 2, 3, 1, 2, 3 };
 
 #define STATIC_CREATE(class, width, height) \
     static class* create() { \
@@ -76,8 +70,6 @@ public:
     // playtests plays the macro. nullptr when there is neither.
     static GJBaseGameLayer* activeLayer();
 
-    static void updateKeybinds();
-
     static void updateSeed(bool isRestart = false);
 
     // The Seed setting as a number (1 if it isn't one).
@@ -93,11 +85,8 @@ public:
     state state = none;
 
     std::unordered_map<CheckpointObject*, CheckpointData> checkpoints;
-    std::unordered_set<int> allKeybinds;
-    std::vector<int> keybinds[6];
 
     int lastAutoSaveFrame = 0;
-    std::chrono::time_point<std::chrono::steady_clock> lastAutoSaveMS = std::chrono::steady_clock::now();
     int currentSession = 0;
 
     bool cancelCheckpoint = false;
@@ -231,5 +220,4 @@ public:
     bool inputFixes = false;
 
     int currentPage = 0;
-    uintptr_t latestSeed = 0;
 };

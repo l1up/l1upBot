@@ -1,8 +1,6 @@
 #pragma once
 
-#include "../includes.hpp"
-
-const std::unordered_map<int, std::string> btnNames = { {1, "Jump"}, {2, "Left"}, {3, "Right"},{4, "Jump"}, {5, "Left"}, {6, "Right"} };
+#include "popup.hpp"
 
 struct InputText {
     std::string frame;
@@ -11,7 +9,7 @@ struct InputText {
     std::string action;
 };
 
-class MacroEditLayer : public geode::Popup, public compat::InputOwner {
+class MacroEditLayer : public BotPopup {
 
 private:
     

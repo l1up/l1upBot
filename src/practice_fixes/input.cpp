@@ -1,6 +1,6 @@
 #include "practice_fixes.hpp"
 
-void InputPracticeFixes::applyFixes(PlayLayer* pl, PlayerData p1Data, PlayerData p2Data, int frame) {
+void InputPracticeFixes::applyFixes(PlayLayer* pl, PlayerData const& p1Data, PlayerData const& p2Data, int frame) {
 	if (!pl) return;
 	
 	auto& g = Global::get();
@@ -72,7 +72,7 @@ std::vector<button> InputPracticeFixes::findButtons() {
 	return result;
 }
 
-std::vector<int> InputPracticeFixes::fixInputs(std::vector<button> foundButtons, PlayLayer* pl, PlayerData p1Data, PlayerData p2Data, int frame) {
+std::vector<int> InputPracticeFixes::fixInputs(std::vector<button> const& foundButtons, PlayLayer* pl, PlayerData const& p1Data, PlayerData const& p2Data, int frame) {
 	auto& g = Global::get();
 
 	bool twoPlayers = pl->m_levelSettings->m_twoPlayerMode;

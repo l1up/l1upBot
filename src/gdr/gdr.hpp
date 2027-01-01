@@ -1,8 +1,8 @@
 #pragma once
 
-#include <iostream>
+#include <algorithm>
+#include <string>
 #include <vector>
-#include <optional>
 
 #include "json.hpp"
 #include "fixcodec.hpp"
@@ -13,7 +13,7 @@ geode::prelude::VersionInfo getVersion(std::vector<std::string> nums);
 
 cocos2d::CCPoint dataFromString(std::string dataString);
 
-std::vector<std::string> splitByChar(std::string str, char splitChar);
+std::vector<std::string> splitByChar(std::string const& str, char splitChar);
 
 // Macros made by this bot are written as l1upBot. They use the same format as
 // xdBot's, and macros saved earlier still say "xdBot", so both names count as
@@ -114,14 +114,6 @@ namespace gdr {
 			: frame(frame), button(button), player2(player2), down(down) {}
 
 
-		inline static Input hold(int frame, int button, bool player2 = false) {
-			return Input(frame, button, player2, true);
-		}
-
-		inline static Input release(int frame, int button, bool player2 = false) {
-			return Input(frame, button, player2, false);
-		}
-
 		inline bool operator<(Input const& other) const {
 			return frame < other.frame;
 		}
@@ -157,11 +149,6 @@ namespace gdr {
 
 		std::vector<InputType> inputs;
 		std::vector<FrameFix> frameFixes;
-
-		uint32_t frameForTime(double time)
-		{
-			return static_cast<uint32_t>(time * (double)framerate);
-		}
 
 		virtual void parseExtension(json::object_t const& obj) {}
 		virtual json::object_t saveExtension() const {
@@ -449,24 +436,19 @@ namespace gdr {
 
 				json frameFixJson;
 
-				json p1Json;
-				json p2Json;
-
-				if (frameFix.p1.pos.x != 0.f) p1Json["x"] = frameFix.p1.pos.x;
-				if (frameFix.p1.pos.y != 0.f) p1Json["y"] = frameFix.p1.pos.y;
-				if (frameFix.p1.rotation != 0.f) p1Json["r"] = frameFix.p1.rotation;
-				if (frameFix.p1.hasVel) {
-					p1Json["vy"] = frameFix.p1.yVel;
-					if (frameFix.p1.xVel != 0.0) p1Json["vx"] = frameFix.p1.xVel;
-				}
-
-				if (frameFix.p2.pos.x != 0.f) p2Json["x"] = frameFix.p2.pos.x;
-				if (frameFix.p2.pos.y != 0.f) p2Json["y"] = frameFix.p2.pos.y;
-				if (frameFix.p2.rotation != 0.f) p2Json["r"] = frameFix.p2.rotation;
-				if (frameFix.p2.hasVel) {
-					p2Json["vy"] = frameFix.p2.yVel;
-					if (frameFix.p2.xVel != 0.0) p2Json["vx"] = frameFix.p2.xVel;
-				}
+				auto write = [](FrameData const& from) {
+					json to;
+					if (from.pos.x != 0.f) to["x"] = from.pos.x;
+					if (from.pos.y != 0.f) to["y"] = from.pos.y;
+					if (from.rotation != 0.f) to["r"] = from.rotation;
+					if (from.hasVel) {
+						to["vy"] = from.yVel;
+						if (from.xVel != 0.0) to["vx"] = from.xVel;
+					}
+					return to;
+				};
+				json p1Json = write(frameFix.p1);
+				json p2Json = write(frameFix.p2);
 
 				if (p1Json.empty() && p2Json.empty()) continue;
 

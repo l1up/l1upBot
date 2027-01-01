@@ -1,32 +1,44 @@
 #include "../includes.hpp"
 #include "game_ui.hpp"
+#include "../hacks/coin_finder.hpp"
+#include "../hacks/show_trajectory.hpp"
 
 #include <Geode/modify/PlayLayer.hpp>
 
+static bool levelMoved = false;
+
 class $modify(PlayLayer) {
 
-    struct Fields {
-        CCLabelBMFont* frameLabel = nullptr;
-    };
-
+    // Runs for every step, often a few times per picture.
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
-        auto& g = Global::get();
+        levelMoved = true;
 
-        if (g.state != state::none && g.frameLabel && !g.renderer.recording)
-            m_fields->frameLabel->setString(("Frame: " + std::to_string(Global::getCurrentFrame())).c_str());
+        auto& g = Global::get();
+        if (g.coinFinder || g.showTrajectory) g.safeMode = true;
     }
 
     bool init(L1UP_PLAYLAYER_INIT_PARAMS) {
         if (!PlayLayer::init(L1UP_PLAYLAYER_INIT_ARGS)) return false;
 
         Interface::addLabels(this);
-
-        m_fields->frameLabel = static_cast<CCLabelBMFont*>(getChildByID("frame-label"_spr));
-
         return true;
     }
 };
+
+void Interface::updateOverlays() {
+    auto& g = Global::get();
+    PlayLayer* pl = PlayLayer::get();
+    if (!pl || !levelMoved || g.renderer.soundOnly()) return;
+    levelMoved = false;
+
+    if (g.coinFinder) CoinFinder::draw(pl);
+    if (g.showTrajectory) ShowTrajectory::updateTrajectory(pl);
+
+    if (g.state != state::none && g.frameLabel && !g.renderer.recording)
+        if (auto* label = static_cast<CCLabelBMFont*>(pl->getChildByID("frame-label"_spr)))
+            label->setString(fmt::format("Frame: {}", Global::getCurrentFrame()).c_str());
+}
 
 void Interface::addLabels(PlayLayer* pl) {
     CCLabelBMFont* lbl = CCLabelBMFont::create("", "chatFont.fnt");
@@ -70,25 +82,17 @@ void Interface::updateLabels() {
 
     if (!label) return;
 
-    if (g.mod->getSavedValue<bool>("macro_hide_labels"))
-        return label->setString("");
+    auto hidden = [&](char const* setting) { return g.mod->getSettingValue<bool>(setting); };
+    char const* text = "";
 
-    state state = g.state;
-    std::string labelText = state == state::none ? "" : "Playing";
-    if (state == state::recording)
-        labelText = "Recording";
+    if (g.state == state::recording && !hidden("macro_hide_recording_label")) text = "Recording";
+    if (g.state == state::playing && !hidden("macro_hide_playing_label")) text = "Playing";
 
-    if (labelText == "Recording" && state == state::recording && g.mod->getSettingValue<bool>("macro_hide_recording_label"))
-        labelText = "";
-
-    if (labelText == "Playing" && state == state::playing && g.mod->getSettingValue<bool>("macro_hide_playing_label"))
-        labelText = "";
-
-    if (g.renderer.recording && g.mod->getSettingValue<bool>("render_hide_labels")) {
-        labelText = "";
-        if (CCLabelBMFont* lbl = typeinfo_cast<CCLabelBMFont*>(pl->getChildByID("frame-label"_spr)))
-            lbl->setString("");
+    if (g.renderer.recording && hidden("render_hide_labels")) {
+        text = "";
+        if (auto* frameLabel = typeinfo_cast<CCLabelBMFont*>(pl->getChildByID("frame-label"_spr)))
+            frameLabel->setString("");
     }
 
-    label->setString(labelText.c_str());
+    label->setString(text);
 }

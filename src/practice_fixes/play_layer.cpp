@@ -38,23 +38,20 @@ class $modify(CheckpointObject) {
 
     if (!cp) return ret;
 
-    auto& g = Global::get();
     PlayLayer* pl = PlayLayer::get();
     if (!pl) return ret;
 
-    PlayerData p1Data = PlayerPracticeFixes::saveData(pl->m_player1);
-    PlayerData p2Data = PlayerPracticeFixes::saveData(pl->m_player2);
-
-    Global::get().checkpoints[cp] = {
+    auto& g = Global::get();
+    g.checkpoints[cp] = {
       Global::getCurrentFrame(),
-      p1Data,
-      p2Data,
+      PlayerPracticeFixes::saveData(pl->m_player1),
+      PlayerPracticeFixes::saveData(pl->m_player2),
       #ifdef GEODE_IS_WINDOWS
       static_cast<uintptr_t>(GameToolbox::getfast_srand()),
       #else
       0,
       #endif
-      Global::get().previousFrame
+      g.previousFrame
     };
 
     return ret;
@@ -69,13 +66,8 @@ class $modify(PlayLayer) {
 
     auto& g = Global::get();
 
-    if (!g.cancelCheckpoint)
-      PlayLayer::storeCheckpoint(cp);
-    else {
-      g.cancelCheckpoint = false;
-      return;
-    }
-
+    if (!g.cancelCheckpoint) PlayLayer::storeCheckpoint(cp);
+    g.cancelCheckpoint = false;
   }
 
   void loadFromCheckpoint(CheckpointObject* cp) {
@@ -86,22 +78,20 @@ class $modify(PlayLayer) {
     g.pendingInputs.clear();
     g.lastStepFrame = -1;
 
-  if (g.mod->getSavedValue<bool>("autosave_checkpoint_enabled"))
-    Macro::tryAutosave(m_level, cp);
+    if (g.mod->getSavedValue<bool>("autosave_checkpoint_enabled"))
+      Macro::tryAutosave(m_level, cp);
 
     if (g.state == state::playing) {
       PlayLayer::loadFromCheckpoint(cp);
 
-      if (!g.checkpoints.contains(cp)) return;
-      if (g.checkpoints[cp].frame <= 1) return;
+      auto it = g.checkpoints.find(cp);
+      if (it == g.checkpoints.end() || it->second.frame <= 1) return;
 
-      PlayerData p1Data = g.checkpoints[cp].p1;
-      PlayerData p2Data = g.checkpoints[cp].p2;
-
-      g.respawnFrame = g.checkpoints[cp].frame;
-      g.previousFrame = g.checkpoints[cp].previousFrame;
-      PlayerPracticeFixes::applyData(this->m_player1, p1Data, false);
-      PlayerPracticeFixes::applyData(this->m_player2, p2Data, true);
+      auto const& saved = it->second;
+      g.respawnFrame = saved.frame;
+      g.previousFrame = saved.previousFrame;
+      PlayerPracticeFixes::applyData(m_player1, saved.p1, false);
+      PlayerPracticeFixes::applyData(m_player2, saved.p2, true);
 
       return;
     }
@@ -120,18 +110,19 @@ class $modify(PlayLayer) {
 
     Macro::resetVariables();
 
-    int frame = g.checkpoints[cp].frame;
-    PlayerData p1Data = g.checkpoints[cp].p1;
-    PlayerData p2Data = g.checkpoints[cp].p2;
+    // A copy: loading the checkpoint could change the list.
+    CheckpointData saved = g.checkpoints[cp];
+    int frame = saved.frame;
+    auto const& p1Data = saved.p1;
+    auto const& p2Data = saved.p2;
 
     g.ignoreJumpButton = frame + 1;
-    g.previousFrame = g.checkpoints[cp].previousFrame;
+    g.previousFrame = saved.previousFrame;
 
     #ifdef GEODE_IS_WINDOWS
 
     if (g.seedEnabled) {
-      uintptr_t seed = g.checkpoints[cp].seed;
-      GameToolbox::fast_srand(seed);
+      GameToolbox::fast_srand(saved.seed);
     }
 
     #endif
@@ -166,7 +157,7 @@ class $modify(PlayLayer) {
         m_player1->getPositionX(), m_player1->getPositionY());
     }
 
-    if (g.state != state::recording && g.mod->getSettingValue<bool>("macro_always_practice_fixes")) {
+    if (g.state != state::recording) {
       this->m_player1->releaseButton(static_cast<PlayerButton>(1));
       this->m_player2->releaseButton(static_cast<PlayerButton>(1));
     }

@@ -1,5 +1,6 @@
 #include "../includes.hpp"
 #include "frame_stepper.hpp"
+#include "../ui/game_ui.hpp"
 
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
@@ -222,6 +223,13 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
 class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
 
     void update(float dt) {
+        updateGame(dt);
+
+        // A render does this for every picture it takes.
+        if (!Global::get().renderer.recording) Interface::updateOverlays();
+    }
+
+    void updateGame(float dt) {
         auto& g = Global::get();
 
         // Runs every frame, in menus too: a focused text input whose screen
@@ -235,7 +243,7 @@ class $modify(PhysicsScheduler, cocos2d::CCScheduler) {
 
         // The renderer drives time itself.
         if (g.renderer.recording || g.renderer.recordingAudio || !Global::activeLayer()) {
-            Global::updatePitch(1.f);
+            if (!g.renderer.recording) Global::updatePitch(1.f); // it sets its own
             return CCScheduler::update(dt);
         }
 

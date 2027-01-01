@@ -4,9 +4,6 @@
 
 #include <Geode/modify/CCTextInputNode.hpp>
 
-#ifdef GEODE_IS_WINDOWS
-#endif
-
 #include <random>
 
 class $modify(CCTextInputNode) {
@@ -212,7 +209,6 @@ const std::vector<IncompatibleMod> incompatibleMods {
   // off by Global::syncInputMods while a macro runs, so they are not listed here.
   { "alphalaneous.click_after_frames", true, { { "soft-toggle", false, true } } },
   { "thesillydoggo.qolmod", true, { { "tps-bypass_enabled", true, false, true } } },
-  // { "zmx.cbf-lite", false, {  } }
 };
 
 // Another mod's file: it may be missing, half written or something else entirely.
@@ -236,7 +232,7 @@ bool Global::hasIncompatibleMods() {
       if (obj["name"].asString().unwrapOrDefault() != "TPS Bypass") continue;
 
       if (obj["value"].asInt().unwrapOrDefault() != 240)
-        settingsToDisable.push_back("<cr>TPS Bypass (Prism Menu)</c>");
+        settingsToDisable.push_back("TPS Bypass (Prism Menu)");
 
       break;
 
@@ -250,7 +246,7 @@ bool Global::hasIncompatibleMods() {
     gdr::read(readJsonFile(mod->getSaveDir() / "config.json"), "tps_enabled", enabled);
 
     if (enabled)
-      settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
+      settingsToDisable.push_back("TPS Bypass (GDH)");
   }
 
   #else
@@ -260,12 +256,12 @@ bool Global::hasIncompatibleMods() {
     gdr::read(readJsonFile(mod->getSaveDir() / "config.json"), "fps_value", fps);
 
     if (fps != 240.0)
-      settingsToDisable.push_back("<cr>TPS Bypass (GDH)</c>");
+      settingsToDisable.push_back("TPS Bypass (GDH)");
   }
 
   #endif
 
-  for (IncompatibleMod incompatMod : incompatibleMods) {
+  for (auto const& incompatMod : incompatibleMods) {
     Mod* mod = Loader::get()->getLoadedMod(incompatMod.ID);
 
     if (!mod) continue;
@@ -277,7 +273,7 @@ bool Global::hasIncompatibleMods() {
       continue;
     }
 
-    for (IncompatibleSetting sett : incompatMod.incompatSettings) {
+    for (auto const& sett : incompatMod.incompatSettings) {
       // The mod may have dropped or renamed it since.
       if (!sett.isSavedValue && !mod->hasSetting(sett.ID)) continue;
 
@@ -295,32 +291,19 @@ bool Global::hasIncompatibleMods() {
     }
   }
 
-  if (!modsToDisable.empty()) {
-    std::string incompatString = "";
+  auto warn = [](std::string const& what, std::vector<std::string> const& names) {
+    std::string list;
+    for (auto const& name : names) list += fmt::format("{}<cr>{}</c>", list.empty() ? "" : ", ", name);
+    FLAlertLayer::create("Warning", fmt::format("The following {} are incompatible: \n{}", what, list), "Ok")->show();
+  };
 
-    for (const std::string name : modsToDisable)
-      incompatString += fmt::format("<cr>{}</c>{}", name, (name != modsToDisable.back() ? ", " : ""));
+  if (!modsToDisable.empty()) warn("mods", modsToDisable);
+  else if (!settingsToDisable.empty()) warn("mod settings", settingsToDisable);
+  else return false;
 
-    FLAlertLayer::create("Warning", "The following mods are incompatible: \n" + incompatString, "Ok")->show();
-
-  } else if (!settingsToDisable.empty()) {
-    std::string incompatString = "";
-
-    for (const std::string name : settingsToDisable)
-      incompatString += fmt::format("<cr>{}</c>{}", name, (name != settingsToDisable.back() ? ", " : ""));
-
-    FLAlertLayer::create("Warning", "The following mod settings are incompatible: \n" + incompatString, "Ok")->show();
-    
-  }
-
-  bool ret = !modsToDisable.empty() || !settingsToDisable.empty();
-
-  if (ret) {
-    Global::get().state = state::none;
-    Interface::updateLabels();
-  }
-
-  return ret;
+  Global::get().state = state::none;
+  Interface::updateLabels();
+  return true;
 }
 
 float Global::getTPS() {
@@ -370,31 +353,6 @@ int Global::getCurrentFrame() {
   return frame;
 }
 
-void Global::updateKeybinds() {
-  // Geode v5 replaced Custom Keybinds, and GD's own player controls are no
-  // longer rebindable through it, so the vanilla 2.2081 keys are tracked here.
-  // Order: jump/left/right for P1, then jump/left/right for P2.
-  static const std::vector<enumKeyCodes> gdKeys[6] = {
-    { enumKeyCodes::KEY_Space, enumKeyCodes::KEY_W },
-    { enumKeyCodes::KEY_A },
-    { enumKeyCodes::KEY_D },
-    { enumKeyCodes::KEY_Up },
-    { enumKeyCodes::KEY_Left },
-    { enumKeyCodes::KEY_Right }
-  };
-
-  auto& g = Global::get();
-  g.allKeybinds.clear();
-
-  for (size_t i = 0; i < 6; i++) {
-    g.keybinds[i].clear();
-    for (auto key : gdKeys[i]) {
-      g.keybinds[i].push_back(static_cast<int>(key));
-      g.allKeybinds.insert(static_cast<int>(key));
-    }
-  }
-}
-
 unsigned long long Global::seedSetting() {
   return geode::utils::numFromString<unsigned long long>(Mod::get()->getSavedValue<std::string>("macro_seed")).unwrapOr(1);
 }
@@ -436,7 +394,7 @@ void Global::updateSeed(bool isRestart) {
 
   if (isRestart && g.state == state::recording) {
 #ifdef GEODE_IS_WINDOWS
-    g.macro.seed = GameToolbox::getfast_srand();
+    g.macro.seed = static_cast<int>(GameToolbox::getfast_srand());
 #else
     g.macro.seed = 0;
 #endif
@@ -508,10 +466,9 @@ PauseLayer* Global::getPauseLayer() {
 $execute{
   auto & g = Global::get();
 
-  if (!g.mod->setSavedValue("defaults_set_14", true)) {
-    g.mod->setSavedValue("render_fade_in_video", std::to_string(2));
-    g.mod->setSavedValue("render_fade_out_video", std::to_string(2));
-  }
+  // Without a time a fade does nothing, and this one was never filled in.
+  for (auto key : { "render_fade_in_time", "render_fade_out_time" })
+    if (g.mod->getSavedValue<std::string>(key).empty()) g.mod->setSavedValue(key, std::string("2"));
 
   if (!g.mod->setSavedValue("defaults_set_12", true)) {
     g.mod->setSettingValue<compat::Path>("macros_folder", g.mod->getSaveDir() / "macros");
@@ -536,11 +493,6 @@ $execute{
     g.mod->setSavedValue("autosave_checkpoint_enabled", true);
     g.mod->setSavedValue("autosave_levelend_enabled", true);
     
-    g.mod->setSavedValue("render_fade_in_video", std::to_string(2));
-    g.mod->setSavedValue("render_fade_out_video", std::to_string(2));
-
-    g.mod->setSavedValue("macro_auto_stop_playing", false);
-
     g.mod->setSavedValue("autoclicker_hold_for", 5);
     g.mod->setSavedValue("autoclicker_release_for", 5);
     g.mod->setSavedValue("autoclicker_hold_for2", 5);
@@ -574,25 +526,9 @@ $execute{
     g.mod->setSettingValue("ffmpeg_path", geode::dirs::getGameDir() / "ffmpeg.exe");
     #endif
 
-    g.mod->setSavedValue("render_record_audio", true);
-    g.mod->setSavedValue("render_hide_labels", true);
-
     g.mod->setSavedValue("macro_seed", std::to_string(1));
-    g.mod->setSavedValue("macro_fps", 3);
 
     g.mod->setSavedValue("macro_ignore_inputs", true);
-    g.mod->setSavedValue("macro_auto_safe_mode", true);
-    g.mod->setSavedValue("macro_show_frame_label", false);
-    g.mod->setSavedValue("macro_hide_playing_label", true);
-
-    g.mod->setSavedValue("menu_show_button", true);
-    g.mod->setSavedValue("menu_pause_on_open", false);
-    g.mod->setSavedValue("menu_show_cursor", true);
-
-    #ifdef GEODE_IS_ANDROID
-    g.mod->setSavedValue("menu_show_cursor", false);
-    #endif
-
   }
 
   Utils::fixPathSettings();

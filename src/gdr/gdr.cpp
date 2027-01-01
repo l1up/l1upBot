@@ -12,7 +12,7 @@ cocos2d::CCPoint dataFromString(std::string dataString) {
     };
 };
 
-std::vector<std::string> splitByChar(std::string str, char splitChar) {
+std::vector<std::string> splitByChar(std::string const& str, char splitChar) {
     std::vector<std::string> strs;
     strs.reserve(std::count(str.begin(), str.end(), splitChar) + 1);
 

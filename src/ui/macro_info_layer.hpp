@@ -1,5 +1,5 @@
 #pragma once
-#include "../includes.hpp"
+#include "popup.hpp"
 #include <Geode/ui/MDTextArea.hpp>
 
 class MacroInfoLayer : public geode::Popup {
@@ -32,292 +32,62 @@ private:
             if (input.button >= 1 && input.button <= 3)
                 playerInputs[Macro::isPlayerTwo(input, twoPlayers)][input.button - 1][!input.down]++;
 
-        CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-        bg->setColor({ 0,0,0 });
-        bg->setOpacity(75);
-        bg->setPosition(ccp(29, 225));
-        bg->setAnchorPoint({ 0, 1 });
-        bg->setContentSize({ 162, 202 });
-        m_mainLayer->addChild(bg);
+        ui::cornerBox(m_mainLayer, { 29, 225 }, { 162, 202 });
+        ui::cornerBox(m_mainLayer, { 226, 225 }, { 162, 202 });
 
-        bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-        bg->setColor({ 0,0,0 });
-        bg->setOpacity(75);
-        bg->setPosition(ccp(226, 225));
-        bg->setAnchorPoint({ 0, 1 });
-        bg->setContentSize({ 162, 202 });
-        m_mainLayer->addChild(bg);
+        ui::label(m_mainLayer, "General Info", { 108, 211 }, 0.55f, 255, "goldFont.fnt");
+        ui::label(m_mainLayer, "Inputs Info", { 308, 211 }, 0.55f, 255, "goldFont.fnt");
 
-        CCLabelBMFont* lbl = CCLabelBMFont::create("General Info", "goldFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 108, 211 });
-        m_mainLayer->addChild(lbl);
+        auto line = [&](float x, float y) { ui::label(m_mainLayer, "____________________________", { x, y }, 0.55f, 136, "chatFont.fnt"); };
 
-        lbl = CCLabelBMFont::create("Inputs Info", "goldFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 211 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(g.macro.author.c_str(), "chatFont.fnt");
-        lbl->setScale(0.7f);
-        lbl->setPosition({ 108, 184 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("____________________________", "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 108, 177 });
-        lbl->setOpacity(136);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Author", "chatFont.fnt");
-        lbl->setScale(0.5f);
-        lbl->setPosition({ 108, 166 });
-        lbl->setOpacity(137);
-        m_mainLayer->addChild(lbl);
+        ui::label(m_mainLayer, g.macro.author, { 108, 184 }, 0.7f, 255, "chatFont.fnt");
+        line(108, 177);
+        ui::label(m_mainLayer, "Author", { 108, 166 }, 0.5f, 137, "chatFont.fnt");
 
         MDTextArea* desc = MDTextArea::create((g.macro.description == "" ? "N/A" : g.macro.description).c_str(), { 140, 30 });
         desc->setPosition({ 108, 141 });
         m_mainLayer->addChild(desc);
 
-        lbl = CCLabelBMFont::create("Description", "chatFont.fnt");
-        lbl->setScale(0.5f);
-        lbl->setPosition({ 108, 118 });
-        lbl->setOpacity(137);
-        m_mainLayer->addChild(lbl);
+        ui::label(m_mainLayer, "Description", { 108, 118 }, 0.5f, 137, "chatFont.fnt");
 
-        lbl = CCLabelBMFont::create("Framerate:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 100 });
-        m_mainLayer->addChild(lbl);
+        // `width`: what the value has room for, 0 if it's always short.
+        auto info = [&](char const* name, std::string const& value, float x, float y, float width) {
+            ui::leftLabel(m_mainLayer, name, { 36, y }, 0.475f, 255, "chatFont.fnt");
+            auto* lbl = ui::leftLabel(m_mainLayer, value, { x, y }, 0.475f, 150, "chatFont.fnt");
+            if (width > 0.f) {
+                lbl->limitLabelWidth(width, 0.475f, 0.01f);
+                lbl->updateLabel();
+            }
+        };
 
-        lbl = CCLabelBMFont::create("Duration:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 89 });
-        m_mainLayer->addChild(lbl);
+        auto& level = g.macro.levelInfo;
+        info("Framerate:", std::to_string(g.macro.framerate), 76, 100, 221);
+        info("Duration:", g.macro.inputs.empty() ? "0s" : std::to_string(g.macro.inputs.back().frame / g.macro.framerate) + "s", 70.6f, 89, 231);
+        info("Game version:", g.macro.gameVersion != 0 ? Utils::getSimplifiedString(fmt::format("{:.4f}", g.macro.gameVersion)) : "N/A", 88, 78, 198);
+        info("Seed:", g.macro.seeded ? std::to_string(g.macro.seedValue) : g.macro.seed != 0 ? std::to_string(g.macro.seed) : "N/A", 58, 67, 257);
+        info("Used LDM:", g.macro.ldm ? "true" : "false", 75.5f, 56, 0);
+        info("Level:", fmt::format("{} ({})", level.name != "" ? level.name : "N/A", level.id != 0 ? std::to_string(level.id) : ""), 59.3f, 45, 257);
+        info("Bot:", g.macro.botInfo.name + " " + g.macro.botInfo.version, 52.3f, 34, 271);
 
-        lbl = CCLabelBMFont::create("Game version:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 78 });
-        m_mainLayer->addChild(lbl);
+        ui::leftLabel(m_mainLayer, "Total actions:", { 233, 189 }, 0.55f, 255, "chatFont.fnt");
+        ui::leftLabel(m_mainLayer, std::to_string(g.macro.inputs.size()), { 286, 189 }, 0.55f, 150, "chatFont.fnt");
+        line(308, 177);
 
-        lbl = CCLabelBMFont::create("Seed:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 67 });
-        m_mainLayer->addChild(lbl);
+        for (int player = 0; player < 2; player++) {
+            float top = player == 0 ? 163.f : 87.f;
+            ui::label(m_mainLayer, fmt::format("P{} Holds / Releases", player + 1), { 308, top }, 0.55f, 255, "chatFont.fnt");
+            line(308, top - 7);
 
-        lbl = CCLabelBMFont::create("Used LDM:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 56 });
-        m_mainLayer->addChild(lbl);
+            struct { char const* name; float x; } const buttons[3] = { { "Click:", 258.5f }, { "Left:", 256.f }, { "Right:", 260.f } };
+            for (int b = 0; b < 3; b++) {
+                float y = top - 25 - 13 * b;
+                auto* count = playerInputs[player][b];
+                ui::leftLabel(m_mainLayer, buttons[b].name, { 233, y }, 0.55f, 255, "chatFont.fnt");
+                ui::leftLabel(m_mainLayer, fmt::format("{} / {}", count[0], count[1]), { buttons[b].x, y }, 0.55f, 150, "chatFont.fnt");
+            }
 
-        lbl = CCLabelBMFont::create("Level:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 45 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Bot:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 36, 34 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(std::to_string(g.macro.framerate).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->limitLabelWidth(221.f, 0.475, 0.01f);
-        lbl->updateLabel();
-        lbl->setPosition({ 76, 100 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        std::string duration = g.macro.inputs.empty() ? std::string("0s") : (std::to_string(g.macro.inputs.back().frame / g.macro.framerate) + "s");
-
-        lbl = CCLabelBMFont::create(duration.c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->limitLabelWidth(231.f, 0.475, 0.01f);
-        lbl->updateLabel();
-        lbl->setPosition({ 70.6, 89 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        std::string version = g.macro.gameVersion != 0 ? Utils::getSimplifiedString(fmt::format("{:.4f}", g.macro.gameVersion)) : std::string("N/A");
-
-        lbl = CCLabelBMFont::create(version.c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->limitLabelWidth(198.f, 0.475, 0.01f);
-        lbl->updateLabel();
-        lbl->setPosition({ 88, 78 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        std::string seed = g.macro.seeded ? std::to_string(g.macro.seedValue)
-            : g.macro.seed != 0 ? std::to_string(g.macro.seed) : std::string("N/A");
-
-        lbl = CCLabelBMFont::create(seed.c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->limitLabelWidth(257.f, 0.475, 0.01f);
-        lbl->updateLabel();
-        lbl->setPosition({ 58, 67 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(g.macro.ldm ? "true" : "false", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.475f);
-        lbl->setPosition({ 75.5, 56 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        std::string levelName = g.macro.levelInfo.name != "" ? g.macro.levelInfo.name : "N/A";
-        std::string levelID = g.macro.levelInfo.id != 0 ? std::to_string(g.macro.levelInfo.id) : "";
-
-        lbl = CCLabelBMFont::create(fmt::format("{} ({})", levelName, levelID).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->limitLabelWidth(257.f, 0.475, 0.01f);
-        lbl->updateLabel();
-        lbl->setPosition({ 59.3, 45 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((g.macro.botInfo.name + " " + g.macro.botInfo.version).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->limitLabelWidth(271.f, 0.475, 0.01f);
-        lbl->updateLabel();
-        lbl->setPosition({ 52.3, 34 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Total actions:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 189 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("____________________________", "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 177 });
-        lbl->setOpacity(136);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("P1 Holds / Releases", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0.5, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 163 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("____________________________", "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 156 });
-        lbl->setOpacity(136);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Click:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 138 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Left:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 125 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Right:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 112 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("____________________________", "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 101 });
-        lbl->setOpacity(136);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("P2 Holds / Releases", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0.5, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 87 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("____________________________", "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 308, 80 });
-        lbl->setOpacity(136);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Click:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 62 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Left:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 49 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Right:", "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 233, 36 });
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(std::to_string(g.macro.inputs.size()).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 286, 189 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((std::to_string(playerInputs[0][0][0]) + " / " + std::to_string(playerInputs[0][0][1])).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 258.5, 138 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((std::to_string(playerInputs[0][1][0]) + " / " + std::to_string(playerInputs[0][1][1])).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 256, 125 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((std::to_string(playerInputs[0][2][0]) + " / " + std::to_string(playerInputs[0][2][1])).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 260, 112 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((std::to_string(playerInputs[1][0][0]) + " / " + std::to_string(playerInputs[1][0][1])).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 258.5, 62 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((std::to_string(playerInputs[1][1][0]) + " / " + std::to_string(playerInputs[1][1][1])).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 256, 49 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
-
-        lbl = CCLabelBMFont::create((std::to_string(playerInputs[1][2][0]) + " / " + std::to_string(playerInputs[1][2][1])).c_str(), "chatFont.fnt");
-        lbl->setAnchorPoint({ 0, 0.5 });
-        lbl->setScale(0.55f);
-        lbl->setPosition({ 260, 36 });
-        lbl->setOpacity(150);
-        m_mainLayer->addChild(lbl);
+            if (player == 0) line(308, 101);
+        }
 
         return true;
     }

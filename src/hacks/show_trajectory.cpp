@@ -14,7 +14,6 @@
 #include <Geode/modify/RingObject.hpp>
 #include <Geode/modify/EnhancedGameObject.hpp>
 #include <Geode/modify/HardStreak.hpp>
-#include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/binding/CCCircleWave.hpp>
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
@@ -35,10 +34,8 @@ $execute {
 };
 
 void ShowTrajectory::trajectoryOff() {
-    if (t.trajectoryNode()) {
-        t.trajectoryNode()->clear();
-        t.trajectoryNode()->setVisible(false);
-    }
+    trajectoryNode()->clear();
+    trajectoryNode()->setVisible(false);
 }
 
 void ShowTrajectory::loadSettings() {
@@ -173,7 +170,7 @@ namespace {
             return true;
         }
 
-        if (!t.creatingTrajectory || !child) return false;
+        if (!child) return false;
         if (insideFake(parent) || !insideLevel(parent)) return false;
 
         // The game keeps its particle systems and uses them again, so they do
@@ -292,8 +289,7 @@ namespace {
     }
 
     void resetSimState() {
-        if (t.trajectoryNode())
-            t.trajectoryNode()->clear();
+        t.trajectoryNode()->clear();
 
         letGo(t.fakePlayer1);
         letGo(t.fakePlayer2);
@@ -1540,9 +1536,7 @@ void ShowTrajectory::updateMergedColor() {
 }
 
 void ShowTrajectory::handlePortal(PlayerObject* player, int id) {
-    if (!portalIDs.contains(id)) return;
-
-    // In a dual through the level, which is what passes a flip on to the partner.
+        // In a dual through the level, which is what passes a flip on to the partner.
     auto flip = [&](bool upsideDown) {
         auto* pl = PlayLayer::get();
         if (pl && partnerOf(player)) pl->flipGravity(player, upsideDown, true);
@@ -1575,35 +1569,11 @@ void ShowTrajectory::handlePortal(PlayerObject* player, int id) {
 }
 
 cocos2d::CCDrawNode* ShowTrajectory::trajectoryNode() {
-
-    static TrajectoryNode* instance = nullptr;
-
-    if (!instance) {
-        instance = TrajectoryNode::create();
-        instance->retain();
-
-        cocos2d::_ccBlendFunc  blendFunc;
-        blendFunc.src = GL_SRC_ALPHA;
-        blendFunc.dst = GL_ONE_MINUS_SRC_ALPHA;
-
-        instance->setBlendFunc(blendFunc);
-    }
-
-    return instance;
+    static auto* node = Utils::createDrawNode();
+    return node;
 }
 
 class $modify(PlayLayer) {
-
-    void postUpdate(float dt) {
-        PlayLayer::postUpdate(dt);
-
-        if (!t.trajectoryNode() || t.creatingTrajectory) return;
-
-        if (Global::get().showTrajectory && !Global::get().renderer.soundOnly()) {
-            ShowTrajectory::updateTrajectory(this);
-        }
-
-    }
 
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
@@ -1754,7 +1724,7 @@ class $modify(GJBaseGameLayer) {
                 // Size, gravity and speed portals stay on: the game decides if
                 // the player touches them, with its exact hitboxes, and asks
                 // canBeActivatedByPlayer, which only takes note of it.
-                if (handHazard || (!objectTypes.contains(type) && !portalIDs.contains(obj->m_objectID)) || collectibleIDs.contains(obj->m_objectID)) {
+                if (handHazard || (!trajtype::isSolidOrDeadly(type) && !trajtype::isValuePortal(obj->m_objectID)) || trajtype::isCollectible(obj->m_objectID)) {
                     disabledObjects.push_back(obj);
                     obj->m_isDisabled = true;
                     obj->m_isDisabled2 = true;
@@ -1789,7 +1759,7 @@ class $modify(GJBaseGameLayer) {
             if (t.firingSpecial)
                 return GJBaseGameLayer::canBeActivatedByPlayer(p0, p1);
 
-            if (portalIDs.contains(p1->m_objectID)) t.touchedPortals.push_back(p1);
+            if (trajtype::isValuePortal(p1->m_objectID)) t.touchedPortals.push_back(p1);
 
             return false;
         }
@@ -1855,7 +1825,7 @@ class $modify(GJBaseGameLayer) {
     void playerTouchedTrigger(PlayerObject * p0, EffectGameObject * p1) {
         if (!t.creatingTrajectory)
             GJBaseGameLayer::playerTouchedTrigger(p0, p1);
-        else if (portalIDs.contains(p1->m_objectID))
+        else if (trajtype::isValuePortal(p1->m_objectID))
             t.touchedPortals.push_back(p1);
     }
 
@@ -1869,11 +1839,6 @@ class $modify(GJBaseGameLayer) {
             GJBaseGameLayer::activateSongEditTrigger(p0);
 
     }
-    // void activateSongTrigger(SongTriggerGameObject * p0) {
-    //     if (!t.creatingTrajectory)
-    //         GJBaseGameLayer::activateSongTrigger(p0);
-    // }
-
     void gameEventTriggered(GJGameEvent p0, int p1, int p2) {
         if (!t.creatingTrajectory)
             GJBaseGameLayer::gameEventTriggered(p0, p1, p2);

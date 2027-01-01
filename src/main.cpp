@@ -5,7 +5,6 @@
 #include "ui/record_layer.hpp"
 #include "ui/game_ui.hpp"
 #include "practice_fixes/practice_fixes.hpp"
-#include "hacks/layout_mode.hpp"
 
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -52,19 +51,14 @@ class $modify(PlayLayer) {
 
   void postUpdate(float dt) { 
     PlayLayer::postUpdate(dt);
-    auto& g = Global::get();
 
     if (m_fields->delayedLevelRestart != -1 && m_fields->delayedLevelRestart >= Global::getCurrentFrame()) {
       m_fields->delayedLevelRestart = -1;
       resetLevelFromStart();
     }
-
   }
 
-
   void pauseGame(bool b1) {
-    Global::updateKeybinds();
-
     if (!Global::get().renderer.tryPause()) return;
 
     auto& g = Global::get();
@@ -119,8 +113,6 @@ class $modify(PlayLayer) {
     g.lastStepFrame = -1;
 
     if (!PlayLayer::init(L1UP_PLAYLAYER_INIT_ARGS)) return false;
-
-    Global::updateKeybinds();
 
     auto now = std::chrono::system_clock::now();
     g.currentSession = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
@@ -227,10 +219,8 @@ class $modify(PlayLayer) {
     if (continueAfterDeath && g.state == state::recording) {
       Macro::resetVariables();
 
-      m_player1->m_holdingRight = false;
-      m_player1->m_holdingLeft = false;
-      m_player2->m_holdingRight = false;
-      m_player2->m_holdingLeft = false;
+      for (auto* player : { m_player1, m_player2 })
+        player->m_holdingRight = player->m_holdingLeft = false;
     }
     else if ((!m_isPracticeMode || frame <= 1 || g.checkpoints.empty()) && g.state == state::recording) {
       g.macro.inputs.clear();
@@ -260,15 +250,11 @@ class $modify(PlayLayer) {
       InputPracticeFixes::applyFixes(this, p1Data, p2Data, frame);
       Macro::resetVariables();
 
-      m_player1->m_holdingRight = false;
-      m_player1->m_holdingLeft = false;
-      m_player2->m_holdingRight = false;
-      m_player2->m_holdingLeft = false;
+      for (auto* player : { m_player1, m_player2 })
+        player->m_holdingRight = player->m_holdingLeft = false;
 
-      m_player1->m_holdingButtons[2] = false;
-      m_player1->m_holdingButtons[3] = false;
-      m_player2->m_holdingButtons[2] = false;
-      m_player2->m_holdingButtons[3] = false;
+      for (auto* player : { m_player1, m_player2 })
+        player->m_holdingButtons[2] = player->m_holdingButtons[3] = false;
     }
 
     g.syncHeldNext = practiceRespawn;
@@ -276,12 +262,8 @@ class $modify(PlayLayer) {
     if (!m_levelSettings->m_platformerMode || (!g.mod->getSettingValue<bool>("macro_always_practice_fixes") && g.state != state::recording)) return;
 
     g.ignoreRecordAction = true;
-    for (int i = 0; i < 4; i++) {
-      bool player2 = !(sidesButtons[i] > 2);
-      bool rightKey = sidesButtons[i] == 5 || sidesButtons[i] == 2;
-      if (g.heldButtons[sidesButtons[i]])
-        handleButton(true, indexButton[sidesButtons[i]], player2);
-    }
+    for (int i : { 1, 2, 4, 5 })
+      if (g.heldButtons[i]) handleButton(true, indexButton[i], i <= 2);
     g.ignoreRecordAction = false;
   }
 
@@ -292,6 +274,11 @@ class $modify(BGLHook, GJBaseGameLayer) {
   struct Fields {
     bool macroInput = false;
   };
+
+  void restart(PlayLayer* pl) {
+    auto& r = Global::get().renderer;
+    m_levelSettings->m_platformerMode || r.recording || r.recordingAudio ? pl->resetLevelFromStart() : pl->resetLevel();
+  }
 
   void processCommands(float dt, bool isHalfTick, bool isLastTick) {
     auto& g = Global::get();
@@ -318,10 +305,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
       if (frame > 2 && g.firstAttempt && g.macro.xdBotMacro) {
         g.firstAttempt = false;
 
-        if ((m_levelSettings->m_platformerMode || rendering) && !m_levelEndAnimationStarted)
-          return pl->resetLevelFromStart();
-        else if (!m_levelEndAnimationStarted)
-          return pl->resetLevel();
+        if (!m_levelEndAnimationStarted) return restart(pl);
       }
 
       if (g.previousFrame == frame && frame != 0 && g.macro.xdBotMacro && !stepTiming())
@@ -346,10 +330,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
         }
 
         if (g.restart && !m_levelEndAnimationStarted) {
-          if ((m_levelSettings->m_platformerMode && g.state != state::none) || g.renderer.recording || g.renderer.recordingAudio)
-            return pl->resetLevelFromStart();
-          else
-            return pl->resetLevel();
+          return restart(pl);
         }
 
         if (g.state == state::recording)
@@ -370,10 +351,7 @@ class $modify(BGLHook, GJBaseGameLayer) {
     g.previousFrame = frame;
 
     if (g.macro.xdBotMacro && g.restart && !m_levelEndAnimationStarted) {
-      if ((m_levelSettings->m_platformerMode && g.state != state::none) || g.renderer.recording || g.renderer.recordingAudio)
-        return pl->resetLevelFromStart();
-      else
-        return pl->resetLevel();
+      return restart(pl);
     }
 
     if (g.state == state::recording)
@@ -594,14 +572,12 @@ class $modify(BGLHook, GJBaseGameLayer) {
 
     if (g.delayedFrameInput[0] == frame) {
       g.delayedFrameInput[0] = -1;
-      // if ((g.heldButtons[0] && twoPlayers) || (!twoPlayers && (g.heldButtons[0] || g.heldButtons[3])))
-        GJBaseGameLayer::handleButton(true, 1, true);
+      GJBaseGameLayer::handleButton(true, 1, true);
     }
 
     if (g.delayedFrameInput[1] == frame) {
       g.delayedFrameInput[1] = -1;
-      // if ((g.heldButtons[3] && twoPlayers) || (!twoPlayers && (g.heldButtons[0] || g.heldButtons[3])))
-        GJBaseGameLayer::handleButton(true, 1, false);
+      GJBaseGameLayer::handleButton(true, 1, false);
     }
 
     if (frame > g.ignoreJumpButton && g.ignoreJumpButton != -1)
@@ -1195,13 +1171,11 @@ class $modify(BGLHook, GJBaseGameLayer) {
       }
     }
 
-    bool isDelayedInput = g.delayedFrameInput[(m_levelSettings->m_twoPlayerMode ? static_cast<int>(!player2) : 0)] != -1;
-    bool isDelayedRelease = g.delayedFrameReleaseMain[(m_levelSettings->m_twoPlayerMode ? static_cast<int>(!player2) : 0)] != -1;
+    int side = m_levelSettings->m_twoPlayerMode && !player2 ? 1 : 0;
+    bool delayed = g.delayedFrameInput[side] != -1 || g.delayedFrameReleaseMain[side] != -1;
 
-    if ((isDelayedInput || g.ignoreJumpButton == frame || isDelayedRelease) && button == 1) {
-      if (g.ignoreJumpButton >= frame)
-        g.delayedFrameInput[(m_levelSettings->m_twoPlayerMode ? static_cast<int>(!player2) : 0)] = g.ignoreJumpButton + 1;
-
+    if ((delayed || g.ignoreJumpButton == frame) && button == 1) {
+      if (g.ignoreJumpButton >= frame) g.delayedFrameInput[side] = g.ignoreJumpButton + 1;
       return;
     }
 
@@ -1273,24 +1247,14 @@ class $modify(PauseLayer) {
     PauseLayer::onQuit(sender);
 
     Macro::resetState();
-
-    Loader::get()->queueInMainThread([] {
-      auto& g = Global::get();
-      if (g.renderer.recording) g.renderer.stop();
-      if (g.renderer.recordingAudio) g.renderer.stopAudio();
-    });
+    Renderer::levelClosed();
   }
 
   void goEdit() {
     PauseLayer::goEdit();
 
     Macro::resetState();
-    
-    Loader::get()->queueInMainThread([] {
-      auto& g = Global::get();
-      if (g.renderer.recording) g.renderer.stop();
-      if (g.renderer.recordingAudio) g.renderer.stopAudio();
-    });
+    Renderer::levelClosed();
   }
 
 };

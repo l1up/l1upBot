@@ -31,9 +31,10 @@ public:
 
     static std::string getSimplifiedString(std::string str);
 
-    static void setBackgroundColor(cocos2d::CCRGBAProtocol* bg);
+    // For lines over the level; the caller keeps it forever.
+    static cocos2d::CCDrawNode* createDrawNode();
 
-    static std::vector<std::string> splitByChar(std::string str, char splitChar);
+    static void setBackgroundColor(cocos2d::CCRGBAProtocol* bg);
 
     static std::string narrow(const wchar_t* str);
     static inline auto narrow(const std::wstring& str) {

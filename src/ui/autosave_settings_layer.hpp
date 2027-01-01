@@ -1,140 +1,72 @@
-#include "../includes.hpp"
+#pragma once
 
-class AutoSaveLayer : public geode::Popup, public compat::InputOwner {
+#include "popup.hpp"
+
+class AutoSaveLayer : public BotPopup {
+
+public:
+
+	STATIC_CREATE(AutoSaveLayer, 250, 190)
+
+	void open(CCObject*) {
+		create()->show();
+	}
 
 private:
 
 	TextInput* intervalInput = nullptr;
-	CCMenuItemToggler* intervalToggle = nullptr;
-	CCMenuItemToggler* levelEndToggle = nullptr;
-	CCMenuItemToggler* checkpointToggle = nullptr;
 	CCLabelBMFont* intervalLbl = nullptr;
-	CCLabelBMFont* intervalLbl2 = nullptr;
+	CCLabelBMFont* minutesLbl = nullptr;
 
-	STATIC_CREATE(AutoSaveLayer, 250, 190)
-
-	void onTextChanged() {
-		std::string str = intervalInput->getString();
-		float mins = geode::utils::numFromString<float>(str).unwrapOr(0.f);
-
-		Global::get().autosaveInterval = static_cast<int>(mins * 60);
-		Mod::get()->setSavedValue("autosave_interval", str);
-	}
-	
-    bool setup() {
-        setTitle("AutoSave");
+	bool setup() {
+		setTitle("AutoSave");
 		m_title->setScale(0.575f);
 		m_title->setPositionY(171);
 
-		CCLabelBMFont* lbl = CCLabelBMFont::create("Per Interval", "bigFont.fnt");
-		lbl->setPosition({56, 130});
-		lbl->setAnchorPoint({0, 0.5f});
-		lbl->setScale(0.32f);
-		m_mainLayer->addChild(lbl);
+		struct { const char* name; const char* key; float y; } const options[] = {
+			{ "Per Interval", "autosave_interval_enabled", 130 },
+			{ "Per Checkpoint", "autosave_checkpoint_enabled", 94 },
+			{ "On Level End", "autosave_levelend_enabled", 57 }
+		};
 
-		lbl = CCLabelBMFont::create("Per Checkpoint", "bigFont.fnt");
-		lbl->setPosition({56, 94});
-		lbl->setAnchorPoint({0, 0.5f});
-		lbl->setScale(0.32f);
-		m_mainLayer->addChild(lbl);
+		for (auto const& option : options) {
+			ui::leftLabel(m_mainLayer, option.name, {56, option.y}, 0.32f);
+			ui::toggle(m_buttonMenu, {35, option.y}, 0.6f, this, menu_selector(AutoSaveLayer::onToggle), Mod::get()->getSavedValue<bool>(option.key), option.key);
+		}
 
-		lbl = CCLabelBMFont::create("On Level End", "bigFont.fnt");
-		lbl->setPosition({56, 57});
-		lbl->setAnchorPoint({0, 0.5f});
-		lbl->setScale(0.32f);
-		m_mainLayer->addChild(lbl);
-		
-		intervalLbl = CCLabelBMFont::create("Interval", "bigFont.fnt");
-		intervalLbl->setPosition({169, 150});
-		intervalLbl->setScale(0.325f);
-		intervalLbl->setOpacity(94);
-		m_mainLayer->addChild(intervalLbl);
+		intervalLbl = ui::label(m_mainLayer, "Interval", {169, 150}, 0.325f);
+		minutesLbl = ui::leftLabel(m_mainLayer, "mins", {188, 130}, 0.22f);
+		intervalInput = numberInput(m_mainLayer, {169, 130}, 50, 0.675f, Mod::get()->getSavedValue<std::string>("autosave_interval"),
+			"0123456789.", 4, [this] { onTextChanged(); });
 
-		intervalLbl2 = CCLabelBMFont::create("mins", "bigFont.fnt");
-		intervalLbl2->setPosition({188, 130});
-		intervalLbl2->setAnchorPoint({0, 0.5f});
-		intervalLbl2->setScale(0.22f);
-		m_mainLayer->addChild(intervalLbl2);
-
-		intervalInput = TextInput::create(50, "0", "bigFont.fnt");
-		intervalInput->setPosition({169, 130});
-		intervalInput->setScale(0.675f);
-		intervalInput->setString(Mod::get()->getSavedValue<std::string>("autosave_interval").c_str());
-		compat::onInputChanged(this, intervalInput, [this](std::string const&) { onTextChanged(); });
-		compat::setInputFilter(intervalInput, "0123456789.");
-		compat::setInputMaxChars(intervalInput, 4);
-		m_mainLayer->addChild(intervalInput);
-
-		intervalToggle = CCMenuItemToggler::create(
-			CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-			CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-			this,
-			menu_selector(AutoSaveLayer::onToggle)
-		);
-		intervalToggle->setPosition({35, 130});
-		intervalToggle->setScale(0.6f);
-		intervalToggle->toggle(Mod::get()->getSavedValue<bool>("autosave_interval_enabled"));
-		m_buttonMenu->addChild(intervalToggle);
-
-		checkpointToggle = CCMenuItemToggler::create(
-			CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-			CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-			this,
-			menu_selector(AutoSaveLayer::onToggle)
-		);
-		checkpointToggle->setPosition({35, 94});
-		checkpointToggle->setScale(0.6f);
-		checkpointToggle->toggle(Mod::get()->getSavedValue<bool>("autosave_checkpoint_enabled"));
-		m_buttonMenu->addChild(checkpointToggle);
-
-		levelEndToggle = CCMenuItemToggler::create(
-			CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-			CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-			this,
-			menu_selector(AutoSaveLayer::onToggle)
-		);
-		levelEndToggle->setPosition({35, 57});
-		levelEndToggle->setScale(0.6f);
-		levelEndToggle->toggle(Mod::get()->getSavedValue<bool>("autosave_levelend_enabled"));
-		m_buttonMenu->addChild(levelEndToggle);
-
-		ButtonSprite* btnSpr = ButtonSprite::create("Ok");
-		btnSpr->setScale(0.7f);
-		CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(AutoSaveLayer::onClose));
-		btn->setPosition({m_size.width / 2, 24});
-		m_buttonMenu->addChild(btn);
+		ui::textButton(m_buttonMenu, "Ok", {m_size.width / 2, 24}, 0.7f, this, menu_selector(AutoSaveLayer::onClose));
 
 		onTextChanged();
 		updateInputs();
 
 		return true;
-    }
+	}
 
-	void onToggle(CCObject*) {
-		Loader::get()->queueInMainThread([this] {
-			auto& g = Global::get();
-			g.autosaveIntervalEnabled = intervalToggle->isToggled();
-			g.mod->setSavedValue("autosave_interval_enabled", g.autosaveIntervalEnabled);
-			g.mod->setSavedValue("autosave_checkpoint_enabled", checkpointToggle->isToggled());
-			g.mod->setSavedValue("autosave_levelend_enabled", levelEndToggle->isToggled());
-			updateInputs();
-		});
+	void onTextChanged() {
+		std::string str = intervalInput->getString();
+		Global::get().autosaveInterval = static_cast<int>(geode::utils::numFromString<float>(str).unwrapOr(0.f) * 60);
+		Mod::get()->setSavedValue("autosave_interval", str);
+	}
+
+	void onToggle(CCObject* obj) {
+		auto* toggle = static_cast<CCMenuItemToggler*>(obj);
+		Mod::get()->setSavedValue(toggle->getID(), !toggle->isToggled());
+		updateInputs();
 	}
 
 	void updateInputs() {
-		auto& g = Global::get();
+		bool on = Mod::get()->getSavedValue<bool>("autosave_interval_enabled");
+		Global::get().autosaveIntervalEnabled = on;
 
-		intervalLbl->setOpacity(g.autosaveIntervalEnabled ? 255 : 100);
-		intervalLbl2->setOpacity(g.autosaveIntervalEnabled ? 255 : 100);
-		intervalInput->getBGSprite()->setOpacity(g.autosaveIntervalEnabled ? 90 : 30);
-		Utils::setInputActive(intervalInput, g.autosaveIntervalEnabled);
-
-	}
-
-public:
-	
-	void open(CCObject*) {
-		create()->show();
+		intervalLbl->setOpacity(on ? 255 : 100);
+		minutesLbl->setOpacity(on ? 255 : 100);
+		intervalInput->getBGSprite()->setOpacity(on ? 90 : 30);
+		Utils::setInputActive(intervalInput, on);
 	}
 
 };

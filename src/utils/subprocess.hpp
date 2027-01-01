@@ -32,12 +32,19 @@ namespace subprocess {
             security.nLength = sizeof(security);
             security.bInheritHandle = inheritable;
             HANDLE read, write;
-            CreatePipe(&read, &write, &security, 0);
+            CreatePipe(&read, &write, &security, 16 << 20); // room for a frame or two
             return { { read }, { write } };
         }
 
         void write(const void* const data, size_t size) {
-            WriteFile(m_write.handle, data, size, nullptr, nullptr);
+            // In pieces, Wine is a good deal slower with a whole frame at once.
+            auto* from = static_cast<const char*>(data);
+            while (size > 0) {
+                DWORD written = 0;
+                if (!WriteFile(m_write.handle, from, static_cast<DWORD>(size < 65536 ? size : 65536), &written, nullptr) || written == 0) return;
+                from += written;
+                size -= written;
+            }
         }
 
         void close() {

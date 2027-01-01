@@ -32,19 +32,9 @@ class $modify(CCMenu) {
 };
 
 void LoadMacroLayer::open(geode::Popup* layer, geode::Popup* layer2, bool autosaves) {
-	std::filesystem::path path = Utils::getPathSetting("macros_folder");
-
-	if (!std::filesystem::exists(path)) {
-		if (utils::file::createDirectoryAll(Utils::fromStd(path)).isErr())
-			return FLAlertLayer::create("Error", "There was an error getting the folder. ID: 6", "Ok")->show();
-	}
-
-	path = Utils::getPathSetting("autosaves_folder");
-
-	if (!std::filesystem::exists(path)) {
-		if (utils::file::createDirectoryAll(Utils::fromStd(path)).isErr())
-			return FLAlertLayer::create("Error", "There was an error getting the folder. ID: 61", "Ok")->show();
-	}
+	for (auto key : { "macros_folder", "autosaves_folder" })
+		if (utils::file::createDirectoryAll(Utils::fromStd(Utils::getPathSetting(key))).isErr())
+			return FLAlertLayer::create("Error", fmt::format("There was an error getting the folder ({}). ID: 6", key).c_str(), "Ok")->show();
 
 	LoadMacroLayer* layerReal = create(layer, layer2, autosaves);
 	layerReal->m_noElasticity = true;
@@ -53,12 +43,8 @@ void LoadMacroLayer::open(geode::Popup* layer, geode::Popup* layer2, bool autosa
 
 void LoadMacroLayer::onSearchChanged(std::string const& text) {
 	search = Utils::toLower(text);
-	if (search != "") {
-		searchOff->setVisible(true);
-		searchOff->setOpacity(184);
-	}
-	else
-		searchOff->setVisible(false);
+	searchOff->setVisible(!search.empty());
+	searchOff->setOpacity(184);
 
 	reloadList(0);
 }
@@ -145,10 +131,8 @@ LoadMacroLayer* LoadMacroLayer::create(geode::Popup* layer, geode::Popup* layer2
 
 void LoadMacroLayer::onImportMacro(CCObject*) {
 	file::FilePickOptions::Filter textFilter;
-	file::FilePickOptions fileOptions;
 	textFilter.description = "Macro Files";
 	textFilter.files = { "*.gdr", "*.xd", "*.json" };
-	fileOptions.filters.push_back(textFilter);
 
 	async::spawn(file::pick(file::PickMode::OpenFile, { dirs::getGameDir(), { textFilter } }), [this, self = Ref(this)](file::PickResult res) {
 		if (res.isOk() && res.unwrap().has_value()) {
@@ -162,26 +146,10 @@ void LoadMacroLayer::onImportMacro(CCObject*) {
 
 			bool xdMacro = path.extension() == ".xd";
 
-			int iterations = 0;
-
 			std::string name = Utils::toUtf8(path.stem());
 			if (name.size() > 4 && name.ends_with(".gdr")) name.resize(name.size() - 4); // name.gdr.json
 
-			std::string pathString = Utils::toUtf8(Utils::getPathSetting("macros_folder") / Utils::toPath(name));
-			std::error_code ec;
-
-			while (std::filesystem::exists(Utils::toPath(pathString + ".gdr.json"), ec)) {
-				iterations++;
-
-				if (iterations > 1) {
-					int length = 3 + std::to_string(iterations - 1).length();
-					pathString.erase(pathString.length() - length, length);
-				}
-
-				pathString += fmt::format(" ({})", std::to_string(iterations));
-			}
-
-			pathString += ".gdr.json";
+			std::string pathString = Macro::freePath(Utils::toUtf8(Utils::getPathSetting("macros_folder") / Utils::toPath(name)), ".gdr.json");
 
 			if (file::writeBinarySafe(Utils::fromStd(Utils::toPath(pathString)), tempMacro.exportData(true)).isErr())
 				return FLAlertLayer::create("Error", "There was an error importing this macro. ID: 47", "Ok")->show();
@@ -215,170 +183,58 @@ bool LoadMacroLayer::setup(geode::Popup* layer, geode::Popup* layer2, bool autos
 	m_title->setPositionY(m_title->getPositionY() + 5);
     compat::buttonImage(m_closeBtn)->setScale(0.6f);
 
-	cocos2d::CCPoint offset = (CCDirector::sharedDirector()->getWinSize() - m_mainLayer->getContentSize()) / 2;
-    m_mainLayer->setPosition(m_mainLayer->getPosition() - offset);
-    m_bgSprite->setPosition(m_bgSprite->getPosition() + offset);
-    m_closeBtn->setPosition(m_closeBtn->getPosition() + offset);
-    m_title->setPosition(m_title->getPosition() + offset);
+	centerContent();
 
 	if (!isMerge) {
-		CCSprite* icon = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
-		icon->setScale(0.585f);
-		CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(
-			icon,
-			this,
-			menu_selector(LoadMacroLayer::onImportMacro)
-		);
-		btn->setPosition(ccp(165, -121));
-
-		menu->addChild(btn);
+		ui::frameButton(menu, "GJ_plusBtn_001.png", { 165, -121 }, 0.585f, this, menu_selector(LoadMacroLayer::onImportMacro));
+		ui::folderButton(menu, { 115, -121 }, 0.585f, this, menu_selector(LoadMacroLayer::openFolder));
+		ui::frameButton(menu, "GJ_trashBtn_001.png", { 65, -121 }, 0.585f, this, menu_selector(LoadMacroLayer::deleteSelected));
+		// Only on the autosaves tab.
+		autosaveSettingsBtn = ui::frameButton(menu, "GJ_optionsBtn_001.png", { 15, -121 }, 0.55f, this, menu_selector(AutoSaveLayer::open));
 
 		searchInput = TextInput::create(235, "Search Macro", "bigFont.fnt");
 		searchInput->setPositionY(100);
 		compat::onInputChanged(this, searchInput, [this](std::string const& text) { onSearchChanged(text); });
 		menu->addChild(searchInput);
 
-		CCSprite* emptyBtn = CCSprite::createWithSpriteFrameName("GJ_plainBtn_001.png");
-		emptyBtn->setScale(0.585f);
-		CCSprite* folderIcon = CCSprite::createWithSpriteFrameName("folderIcon_001.png");
-		folderIcon->setPosition(emptyBtn->getContentSize() / 2);
-		folderIcon->setScale(0.7f);
-		emptyBtn->addChild(folderIcon);
-		btn = CCMenuItemSpriteExtra::create(
-			emptyBtn,
-			this,
-			menu_selector(LoadMacroLayer::openFolder)
-		);
-		btn->setPosition(ccp(115, -121));
-
-		menu->addChild(btn);
-
-		CCSprite* spr = CCSprite::createWithSpriteFrameName("GJ_trashBtn_001.png");
-		spr->setScale(0.585f);
-		btn = CCMenuItemSpriteExtra::create(
-			spr,
-			this,
-			menu_selector(LoadMacroLayer::deleteSelected)
-		);
-		btn->setPosition(ccp(65, -121));
-
-		menu->addChild(btn);
-
-		// Only on the autosaves tab.
-		spr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
-		spr->setScale(0.55f);
-		autosaveSettingsBtn = CCMenuItemSpriteExtra::create(
-			spr,
-			this,
-			menu_selector(AutoSaveLayer::open)
-		);
-		autosaveSettingsBtn->setPosition(ccp(15, -121));
-		menu->addChild(autosaveSettingsBtn);
-
 		// The tabs take the place of the title.
 		m_title->setVisible(false);
 
-		macrosTab = ButtonSprite::create("Macros", "bigFont.fnt", "GJ_button_01.png", 0.6f);
-		macrosTab->setScale(0.55f);
-		btn = CCMenuItemSpriteExtra::create(macrosTab, this, menu_selector(LoadMacroLayer::onTab));
-		btn->setPosition(ccp(-48, 128));
-		btn->setTag(0);
-		btn->setID("macros-tab"_spr);
-		menu->addChild(btn);
-
-		autosavesTab = ButtonSprite::create("Autosaves", "bigFont.fnt", "GJ_button_01.png", 0.6f);
-		autosavesTab->setScale(0.55f);
-		btn = CCMenuItemSpriteExtra::create(autosavesTab, this, menu_selector(LoadMacroLayer::onTab));
-		btn->setPosition(ccp(42, 128));
-		btn->setTag(1);
-		btn->setID("autosaves-tab"_spr);
-		menu->addChild(btn);
-
+		auto tab = [&](char const* name, float x, int tag, std::string const& id) {
+			auto* sprite = ButtonSprite::create(name, "bigFont.fnt", "GJ_button_01.png", 0.6f);
+			auto* btn = ui::button(menu, sprite, { x, 128 }, 0.55f, this, menu_selector(LoadMacroLayer::onTab));
+			btn->setTag(tag);
+			btn->setID(id);
+			return sprite;
+		};
+		macrosTab = tab("Macros", -48, 0, "macros-tab"_spr);
+		autosavesTab = tab("Autosaves", 42, 1, "autosaves-tab"_spr);
 		updateTabs();
+
+		selectAllToggle = ui::toggle(menu, { -165, -121 }, 0.585f, this, menu_selector(LoadMacroLayer::onSelectAll));
+		ui::label(menu, "Select all", { -110, -121 }, 0.4f);
+	}
+	else {
+		owToggle = ui::toggle(menu, { -166, -121 }, 0.675f, this, nullptr, true, "ow-toggle");
+		p1Toggle = ui::toggle(menu, { -23, -121 }, 0.675f, this, nullptr, false, "p1-toggle");
+		p2Toggle = ui::toggle(menu, { 98, -121 }, 0.675f, this, nullptr, false, "p2-toggle");
+		ui::label(menu, "Overwrite", { -111, -121 }, 0.44f);
+		ui::label(menu, "P1 only", { 21, -121 }, 0.44f);
+		ui::label(menu, "P2 only", { 144, -121 }, 0.44f);
 	}
 
 	CCSprite* sortSpr = CCSprite::create("GJ_button_01.png");
-	sortSpr->setScale(0.62f);
 	sortIcon = CCNode::create();
 	sortIcon->setPosition(sortSpr->getContentSize() / 2);
 	sortSpr->addChild(sortIcon);
 	fillSortIcon(sortIcon, sort);
+	ui::button(menu, sortSpr, { -147, 100 }, 0.62f, this, menu_selector(LoadMacroLayer::onSort))->setID("sort-button"_spr);
 
-	CCMenuItemSpriteExtra* sortBtn = CCMenuItemSpriteExtra::create(sortSpr, this, menu_selector(LoadMacroLayer::onSort));
-	sortBtn->setPosition({-147, 100});
-	sortBtn->setID("sort-button"_spr);
-	menu->addChild(sortBtn);
-
-	CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
-	CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-
-	selectAllToggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, menu_selector(LoadMacroLayer::onSelectAll));
-	selectAllToggle->setScale(0.585f);
-	selectAllToggle->setPosition({ -165, -121 });
-
-	if (!isMerge)
-		menu->addChild(selectAllToggle);
-
-	CCLabelBMFont* lbl = CCLabelBMFont::create("Select all", "bigFont.fnt");
-	lbl->setScale(0.4f);
-	lbl->setPosition({ -110, -121 });
-
-	if (!isMerge)
-		menu->addChild(lbl);
-
-	CCSprite* spr = CCSprite::createWithSpriteFrameName("gj_findBtnOff_001.png");
-	spr->setScale(0.685f);
-	searchOff = CCMenuItemSpriteExtra::create(
-		spr,
-		this,
-		menu_selector(LoadMacroLayer::clearSearch)
-	);
-	searchOff->setPosition(ccp(137, 100));
+	searchOff = ui::frameButton(menu, "gj_findBtnOff_001.png", { 137, 100 }, 0.685f, this, menu_selector(LoadMacroLayer::clearSearch));
 	searchOff->setVisible(false);
-	menu->addChild(searchOff);
 
-	macroCountLbl = CCLabelBMFont::create("13 Macros", "chatFont.fnt");
-	macroCountLbl->setOpacity(108);
-	macroCountLbl->setScale(0.55f);
-	macroCountLbl->setAnchorPoint({1.f, 0.5f});
-	macroCountLbl->setPosition({180, 130});
-	menu->addChild(macroCountLbl);
-
-	if (isMerge) {
-		p1Toggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, nullptr);
-		p1Toggle->setID("p1-toggle");
-		p1Toggle->setScale(0.675f);
-		p1Toggle->setPosition({ -23, -121 });
-		menu->addChild(p1Toggle);
-
-		p2Toggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, nullptr);
-		p2Toggle->setID("p2-toggle");
-		p2Toggle->setScale(0.675f);
-		p2Toggle->setPosition({ 98, -121 });
-		menu->addChild(p2Toggle);
-
-		owToggle = CCMenuItemToggler::create(spriteOff, spriteOn, this, nullptr);
-		owToggle->setID("ow-toggle");
-		owToggle->setScale(0.675f);
-		owToggle->setPosition({ -166, -121 });
-		owToggle->toggle(true);
-		menu->addChild(owToggle);
-
-		lbl = CCLabelBMFont::create("Overwrite", "bigFont.fnt");
-		lbl->setPosition({ -111, -121 });
-		lbl->setScale(0.44f);
-		menu->addChild(lbl);
-
-		lbl = CCLabelBMFont::create("P1 only", "bigFont.fnt");
-		lbl->setPosition({ 21, -121 });
-		lbl->setScale(0.44f);
-		menu->addChild(lbl);
-
-		lbl = CCLabelBMFont::create("P2 only", "bigFont.fnt");
-		lbl->setPosition({ 144, -121 });
-		lbl->setScale(0.44f);
-		menu->addChild(lbl);
-	}
+	macroCountLbl = ui::label(menu, "", { 180, 130 }, 0.55f, 108, "chatFont.fnt");
+	macroCountLbl->setAnchorPoint({ 1.f, 0.5f });
 
 	addList();
 	
@@ -599,12 +455,7 @@ void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 	macroCountLbl->setString(fmt::format("{} {}", cells->count(), isAutosaves ? "Autosaves" : "Macros").c_str());
 
 	if (cells->count() == 0) {
-		CCLabelBMFont* lbl = CCLabelBMFont::create(isAutosaves ? "No Autosaves" : "No Macros", "bigFont.fnt");
-		lbl->setPosition(winSize / 2);
-		lbl->setScale(0.5f);
-		lbl->setOpacity(100);
-		lbl->setID("no-macros-label");
-		menu->addChild(lbl);
+		ui::label(menu, isAutosaves ? "No Autosaves" : "No Macros", winSize / 2, 0.5f, 100)->setID("no-macros-label");
 	}
 
 	ListView* listView = ListView::create(cells, 35, 323, 180);
@@ -646,27 +497,19 @@ void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 	CCSprite* leftBorder = listLayer->getChildByType<CCSprite>(2);
 
 	if (color != ccc3(51, 68, 153)) {
-		CCSprite* topSprite = CCSprite::create("GJ_commentTop2_001_White.png"_spr);
-		CCSprite* bottomSprite = CCSprite::create("GJ_commentTop2_001_White.png"_spr);
-		CCSprite* rightSprite = CCSprite::create("GJ_commentSide2_001_White.png"_spr);
-		CCSprite* leftSprite = CCSprite::create("GJ_commentSide2_001_White.png"_spr);
-		rightSprite->setScaleX(-1);
-		bottomSprite->setScaleY(-1);
-
-		topSprite->setColor(color);
-		bottomSprite->setColor(color);
-		rightSprite->setColor(color);
-		leftSprite->setColor(color);
-
-		topSprite->setAnchorPoint({ 0, 0 });
-		bottomSprite->setAnchorPoint({ 0, 1 });
-		rightSprite->setAnchorPoint({ 1, 0 });
-		leftSprite->setAnchorPoint({ 0, 0 });
-
-		topBorder->addChild(topSprite);
-		bottomBorder->addChild(bottomSprite);
-		rightBorder->addChild(rightSprite);
-		leftBorder->addChild(leftSprite);
+		// White ones, in the menu's color, over the game's own.
+		auto cover = [&](CCSprite* border, char const* image, cocos2d::CCPoint anchor, float scaleX, float scaleY) {
+			CCSprite* sprite = CCSprite::create(image);
+			sprite->setScaleX(scaleX);
+			sprite->setScaleY(scaleY);
+			sprite->setColor(color);
+			sprite->setAnchorPoint(anchor);
+			border->addChild(sprite);
+		};
+		cover(topBorder, "GJ_commentTop2_001_White.png"_spr, { 0, 0 }, 1, 1);
+		cover(bottomBorder, "GJ_commentTop2_001_White.png"_spr, { 0, 1 }, 1, -1);
+		cover(rightBorder, "GJ_commentSide2_001_White.png"_spr, { 1, 0 }, -1, 1);
+		cover(leftBorder, "GJ_commentSide2_001_White.png"_spr, { 0, 0 }, 1, 1);
 	}
 
 	topBorder->setScaleX(0.945f);
@@ -685,14 +528,7 @@ void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 	leftBorder->setScaleY(5.6f);
 	leftBorder->setPosition({ -5.45, -1 });
 
-	CCScale9Sprite* listBackground = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-	listBackground->setScale(0.7f);
-	listBackground->setColor({ 0,0,0 });
-	listBackground->setOpacity(75);
-	listBackground->setPosition(winSize / 2 + ccp(-0.11f - (it >= 5 ? 6 : 0), -10.5f));
-	listBackground->setContentSize({ 461.1f, 255.1f });
-	listBackground->setID("background");
-	m_buttonMenu->addChild(listBackground);
+	ui::box(m_buttonMenu, winSize / 2 + ccp(-0.11f - (it >= 5 ? 6 : 0), -10.5f), { 461.1f, 255.1f }, 0.7f)->setID("background");
 
 	if (it >= 5) {
 		Scrollbar* scrollbar = Scrollbar::create(listView->m_tableView);
@@ -766,40 +602,18 @@ bool MacroCell::init(std::filesystem::path path, std::string name, std::time_t d
 	lbl->setOpacity(80);
 	addChild(lbl);
 
-	std::string btnText = isMerge ? "Merge" : "Load";
+	ui::textButton(menu, isMerge ? "Merge" : "Load", { isMerge ? 277.26f : 288.26f, 17.5f }, isMerge ? 0.5425f : 0.62f, this, menu_selector(MacroCell::onLoad));
 
-	ButtonSprite* spr = ButtonSprite::create(btnText.c_str());
-	spr->setScale(isMerge ? 0.5425f : 0.62f);
-	CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroCell::onLoad));
-	btn->setPosition(ccp(isMerge ? 277.26f : 288.26f, 17.5f));
-	menu->addChild(btn);
-
-	CCSprite* spr2 = CCSprite::createWithSpriteFrameName("GJ_trashBtn_001.png");
-	spr2->setScale(0.485f);
-	btn = CCMenuItemSpriteExtra::create(
-		spr2,
-		this,
-		menu_selector(MacroCell::onDelete)
-	);
-	btn->setPosition(ccp(246, 17.5f));
-
-	if (!isMerge)
-		menu->addChild(btn);
-
-	CCSprite* spriteOn = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
-	CCSprite* spriteOff = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
-
-	toggler = CCMenuItemToggler::create(spriteOff, spriteOn, this, menu_selector(MacroCell::onSelect));
-	toggler->setScale(0.485f);
-	toggler->setPosition({ 220, 17.5 });
-
-	if (!isMerge)
-		menu->addChild(toggler);
+	if (!isMerge) {
+		ui::frameButton(menu, "GJ_trashBtn_001.png", { 246, 17.5f }, 0.485f, this, menu_selector(MacroCell::onDelete));
+		toggler = ui::toggle(menu, { 220, 17.5f }, 0.485f, this, menu_selector(MacroCell::onSelect));
+	}
 
 	return true;
 }
 
 void MacroCell::handleLoad() {
+	Ref<MacroCell> self = this; // closing the list deletes it
 	auto& g = Global::get();
 	
 	Macro newMacro;
@@ -836,14 +650,7 @@ void MacroCell::handleLoad() {
 
     g.macro.xdBotMacro = isOwnBot(g.macro.botInfo.name);
 
-	// Match the bot's TPS to the macro right away.
-	if (!g.macro.inputs.empty() && g.macro.framerate >= 240.f && std::abs(g.macro.framerate - Global::getTPS()) > 0.01f) {
-		Global::setTPS(g.macro.framerate);
-		Notification::create(
-			fmt::format("TPS set to {} to match the macro", Utils::getSimplifiedString(fmt::format("{:.2f}", g.macro.framerate))),
-			NotificationIcon::Info, 2.5f
-		)->show();
-	}
+	Macro::matchTPS();
 
 	static_cast<FLAlertLayer*>(loadLayer)->keyBackClicked();
 
@@ -910,16 +717,13 @@ void MacroCell::onDelete(CCObject*) {
 void MacroCell::deleteMacro(bool reload) {
 	std::error_code ec;
 	std::filesystem::remove(path, ec);
-	if (ec) {
-		return FLAlertLayer::create("Error", "There was an error deleting this macro. ID: 7", "Ok")->show();
-	}
-	else {
-		if (reload) {
-			static_cast<LoadMacroLayer*>(loadLayer)->reloadList();
-			Notification::create("Macro Deleted", NotificationIcon::Success)->show();
-		}
-		this->removeFromParentAndCleanup(true);
-	}
+	if (ec) return FLAlertLayer::create("Error", "There was an error deleting this macro. ID: 7", "Ok")->show();
+
+	// A reload makes the whole list again, this cell is gone after it.
+	if (!reload) return removeFromParentAndCleanup(true);
+
+	Notification::create("Macro Deleted", NotificationIcon::Success)->show();
+	static_cast<LoadMacroLayer*>(loadLayer)->reloadList();
 }
 
 void MacroCell::onSelect(CCObject*) {

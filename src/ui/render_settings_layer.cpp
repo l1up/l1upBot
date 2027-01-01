@@ -11,21 +11,14 @@ void RenderSettingsLayer::textChanged(CCTextInputNode* node) {
             return secondsInput->setString(mod->getSavedValue<std::string>("render_seconds_after").c_str());
     }
 
-    std::string secondsAfter = secondsInput->getString();
-    std::string args = argsInput->getString();
-    std::string audioArgs = audioArgsInput->getString();
-    std::string videoArgs = videoArgsInput->getString();
-    std::string fadeIn = fadeInInput->getString();
-    std::string fadeOut = fadeOutInput->getString();
-    std::string extension = extensionInput->getString();
-
-    mod->setSavedValue("render_seconds_after", secondsAfter);
-    mod->setSavedValue("render_args", args);
-    mod->setSavedValue("render_audio_args", audioArgs);
-    mod->setSavedValue("render_video_args", videoArgs);
-    mod->setSavedValue("render_fade_in_time", fadeIn);
-    mod->setSavedValue("render_fade_out_time", fadeOut);
-    mod->setSavedValue("render_file_extension", extension);
+    auto save = [this](char const* key, auto* input) { mod->setSavedValue(key, std::string(input->getString())); };
+    save("render_seconds_after", secondsInput);
+    save("render_args", argsInput);
+    save("render_audio_args", audioArgsInput);
+    save("render_video_args", videoArgsInput);
+    save("render_fade_in_time", fadeInInput);
+    save("render_fade_out_time", fadeOutInput);
+    save("render_file_extension", extensionInput);
 }
 
 void RenderSettingsLayer::onDefaults(CCObject*) {
@@ -55,13 +48,7 @@ void RenderSettingsLayer::onDefaults(CCObject*) {
             g.mod->setSavedValue("render_hide_endscreen", false);
             g.mod->setSavedValue("render_hide_levelcomplete", false);
 
-	        CCArray* children = CCDirector::sharedDirector()->getRunningScene()->getChildren();
-            for (auto child : CCArrayExt<CCObject*>(children)) {
-                if (RecordLayer* layer = typeinfo_cast<RecordLayer*>(child)) {
-                    layer->onClose(nullptr);
-                    break;
-                }
-            }
+            if (g.layer) static_cast<RecordLayer*>(g.layer)->onClose(nullptr);
 
             this->keyBackClicked();
             RecordLayer::openMenu(true);
@@ -74,404 +61,113 @@ void RenderSettingsLayer::onDefaults(CCObject*) {
 
 bool RenderSettingsLayer::setup() {
     setTitle("Render Settings");
-
-    bool usingApi = Renderer::shouldUseAPI();
-
-    cocos2d::CCPoint offset = (CCDirector::sharedDirector()->getWinSize() - m_mainLayer->getContentSize()) / 2;
-    m_mainLayer->setPosition(m_mainLayer->getPosition() - offset);
-    m_closeBtn->setPosition(m_closeBtn->getPosition() + offset);
-    m_bgSprite->setPosition(m_bgSprite->getPosition() + offset);
-    m_title->setPosition(m_title->getPosition() + offset);
-    
-    mod = Mod::get();
-    
+    centerContent();
     Utils::setBackgroundColor(m_bgSprite);
+
+    mod = Mod::get();
+    bool usingApi = Renderer::shouldUseAPI();
 
     if (mod->getSavedValue<std::string>("render_seconds_after") == "")
         mod->setSavedValue("render_seconds_after", std::to_string(0));
-
-    cocos2d::CCSize center = cocos2d::CCDirector::sharedDirector()->getWinSize() / 2;
 
     CCMenu* menu = CCMenu::create();
     m_mainLayer->addChild(menu);
     menu->setPositionX(menu->getPositionX() - 67);
 
-    CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setScale(0.355f);
-    bg->setColor({ 0,0,0 });
-    bg->setOpacity(75);
-    bg->setPosition(ccp(-28, 97));
-    bg->setAnchorPoint({ 0, 1 });
-    bg->setContentSize({ 392, 55 });
-    menu->addChild(bg);
+    // FFmpeg API doesn't have all of these, what it can't do is greyed out.
+    auto name = [&](char const* text, CCPoint pos, bool exeOnly = false, float scale = 0.325f) {
+        ui::leftLabel(menu, text, pos, scale, exeOnly && usingApi ? 90 : 200);
+    };
 
-    if (usingApi) bg->setOpacity(40);
+    auto field = [&](char const* placeholder, CCPoint pos, CCSize size, float maxWidth, char const* key, char const* allowed) {
+        auto* input = ui::field(menu, placeholder, pos, size, mod->getSavedValue<std::string>(key), allowed, this);
+        input->setLabelPlaceholderColor(ccc3(163, 135, 121));
+        input->setMaxLabelWidth(maxWidth);
+        input->setScale(0.75f);
+        return input;
+    };
+    constexpr auto anything = " 0123456789abcdefghijklmnopqrstuvwxyz-_:;.\"\\/[](){}+=<>|!*&'%@";
 
-    CCLabelBMFont* lbl = CCLabelBMFont::create("Extra Args:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, 88));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
+    name("Extra Args:", { -105, 88 }, true);
+    ui::cornerBox(menu, { -28, 97 }, { 392, 55 }, 0.355f, usingApi ? 40 : 75);
+    argsInput = field("args", { 25, 86 }, { 120, 20 }, 170, "render_args", anything);
 
-    if (usingApi) lbl->setOpacity(90);
+    name("Audio Args:", { -105, 55 }, true);
+    ui::cornerBox(menu, { -31, 65 }, { 401, 55 }, 0.355f, usingApi ? 40 : 75);
+    audioArgsInput = field("audio args", { 18, 53 }, { 180, 20 }, 165, "render_audio_args", anything);
 
-    argsInput = CCTextInputNode::create(150, 30, "args", "chatFont.fnt");
-    argsInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-    argsInput->ignoreAnchorPointForPosition(true);
-    argsInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-    argsInput->setPosition(ccp(25, 86));
-    argsInput->setLabelPlaceholderColor(ccc3(163, 135, 121));
-    argsInput->setMouseEnabled(true);
-    argsInput->setTouchEnabled(true);
-    argsInput->setContentSize({ 120, 20 });
-    argsInput->setMaxLabelWidth(170.f);
-    argsInput->setScale(0.75);
-    argsInput->setString(mod->getSavedValue<std::string>("render_args").c_str());
-    argsInput->setDelegate(this);
-    argsInput->setAllowedChars(" 0123456789abcdefghijklmnopqrstuvwxyz-_:;.\"\\/[](){}+=<>|!*&'%@");
-    menu->addChild(argsInput);
+    name("Video Args:", { -105, 24 });
+    ui::cornerBox(menu, { -29, 34 }, { 395, 55 }, 0.355f);
+    videoArgsInput = field("video args", { 19, 22 }, { 180, 20 }, 165, "render_video_args", anything);
 
-    bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setScale(0.355f);
-    bg->setColor({ 0,0,0 });
-    bg->setOpacity(75);
-    bg->setPosition(ccp(-31, 65));
-    bg->setAnchorPoint({ 0, 1 });
-    bg->setContentSize({ 401, 55 });
-    menu->addChild(bg);
-    
-    if (usingApi) bg->setOpacity(40);
-
-    lbl = CCLabelBMFont::create("Audio Args:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, 55));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
-
-    audioArgsInput = CCTextInputNode::create(150, 30, "audio args", "chatFont.fnt");
-    audioArgsInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-    audioArgsInput->ignoreAnchorPointForPosition(true);
-    audioArgsInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-    audioArgsInput->setPosition(ccp(18, 53));
-    audioArgsInput->setLabelPlaceholderColor(ccc3(163, 135, 121));
-    audioArgsInput->setMouseEnabled(true);
-    audioArgsInput->setTouchEnabled(true);
-    audioArgsInput->setContentSize({ 180, 20 });
-    audioArgsInput->setMaxLabelWidth(165.f);
-    audioArgsInput->setScale(0.75);
-    audioArgsInput->setString(mod->getSavedValue<std::string>("render_audio_args").c_str());
-    audioArgsInput->setDelegate(this);
-    audioArgsInput->setAllowedChars(" 0123456789abcdefghijklmnopqrstuvwxyz-_:;.\"\\/[](){}+=<>|!*&'%@");
-    menu->addChild(audioArgsInput);
-
-    bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setScale(0.375f);
-    bg->setColor({ 0,0,0 });
-    bg->setOpacity(75);
-    bg->setPosition(ccp(49, 4));
-    bg->setAnchorPoint({ 0, 1 });
-    bg->setContentSize({ 82, 55 });
-    menu->addChild(bg);
-
-    bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setScale(0.355f);
-    bg->setColor({ 0,0,0 });
-    bg->setOpacity(75);
-    bg->setPosition({-29, 34});
-    bg->setAnchorPoint({ 0, 1 });
-    bg->setContentSize({ 395, 55 });
-    menu->addChild(bg);
-
-    videoArgsInput = CCTextInputNode::create(150, 30, "video args", "chatFont.fnt");
-    videoArgsInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-    videoArgsInput->ignoreAnchorPointForPosition(true);
-    videoArgsInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-    videoArgsInput->setPosition({19, 22});
-    videoArgsInput->setLabelPlaceholderColor(ccc3(163, 135, 121));
-    videoArgsInput->setMouseEnabled(true);
-    videoArgsInput->setTouchEnabled(true);
-    videoArgsInput->setContentSize({ 180, 20 });
-    videoArgsInput->setMaxLabelWidth(165.f);
-    videoArgsInput->setScale(0.75);
-    videoArgsInput->setString(mod->getSavedValue<std::string>("render_video_args").c_str());
-    videoArgsInput->setAllowedChars(" 0123456789abcdefghijklmnopqrstuvwxyz-_:;.\"\\/[](){}+=<>|!*&'%@");
-    videoArgsInput->setDelegate(this);
-    menu->addChild(videoArgsInput);
-
-    lbl = CCLabelBMFont::create("Video Args:", "bigFont.fnt");
-    lbl->setAnchorPoint({0, 0.5});
-    lbl->setOpacity(200);
-    lbl->setScale(0.325f);
-    lbl->setPosition({-105, 24});
-    menu->addChild(lbl);
-
-    lbl = CCLabelBMFont::create("Render after completion:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, -5));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
-
-    secondsInput = CCTextInputNode::create(150, 30, "sec", "chatFont.fnt");
-    secondsInput->m_textField->setAnchorPoint({ 0.5f, 0.5f });
-    secondsInput->ignoreAnchorPointForPosition(true);
-    secondsInput->m_textLabel->setAnchorPoint({ 0.5f, 0.5f });
-    secondsInput->setPosition(ccp(50, -8));
-    secondsInput->setLabelPlaceholderColor(ccc3(163, 135, 121));
-    secondsInput->setMouseEnabled(true);
-    secondsInput->setTouchEnabled(true);
-    secondsInput->setContentSize({ 120, 20 });
-    secondsInput->setMaxLabelWidth(90.f);
-    secondsInput->setScale(0.75);
-    secondsInput->setString(mod->getSavedValue<std::string>("render_seconds_after").c_str());
-    secondsInput->setDelegate(this);
+    name("Render after completion:", { -105, -5 });
+    ui::cornerBox(menu, { 49, 4 }, { 82, 55 }, 0.375f);
+    secondsInput = field("sec", { 50, -8 }, { 120, 20 }, 90, "render_seconds_after", "0123456789.");
     secondsInput->setMaxLabelLength(2);
-    secondsInput->setAllowedChars("0123456789.");
-    menu->addChild(secondsInput);
+    ui::leftLabel(menu, "s", { 84, -5 }, 0.825f, 255, "chatFont.fnt");
 
-    lbl = CCLabelBMFont::create("s", "chatFont.fnt");
-    lbl->setPosition(ccp(84, -5));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setScale(0.825);
-    menu->addChild(lbl);
+    auto toggle = [&](CCPoint pos, char const* key, bool exeOnly = false) {
+        bool off = exeOnly && usingApi;
+        auto* item = ui::toggle(menu, pos, 0.555f, this, menu_selector(RecordLayer::toggleSetting), !off && mod->getSavedValue<bool>(key), key);
+        if (off) {
+            item->setCascadeOpacityEnabled(true);
+            item->setEnabled(false);
+            item->setOpacity(100);
+        }
+        return item;
+    };
 
-    lbl = CCLabelBMFont::create("Legacy Audio:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, -32));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
+    name("Legacy Audio:", { -105, -32 }, true);
+    onlySongToggle = toggle({ 0, -32 }, "render_only_song", true);
+    name("Record Audio:", { -105, -58 });
+    recordAudioToggle = toggle({ 0, -58 }, "render_record_audio");
+    name("Hide Endscreen:", { -105, -83 });
+    toggle({ 0, -83 }, "render_hide_endscreen");
+    name("Hide Level Complete:", { -105, -108 }, false, 0.25f);
+    toggle({ 0, -108 }, "render_hide_levelcomplete");
 
-    onlySongToggle = CCMenuItemToggler::create(
-        CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-        CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-        this, menu_selector(RecordLayer::toggleSetting));
-    onlySongToggle->setPosition(ccp(0, -32));
-    onlySongToggle->setScale(0.555);
-    if (!usingApi) onlySongToggle->toggle(mod->getSavedValue<bool>("render_only_song"));
-    onlySongToggle->setID("render_only_song");
-    menu->addChild(onlySongToggle);
+    auto text = [&](CCPoint pos, float width, float scale, char const* key, char const* allowed, char const* placeholder, char const* font) {
+        auto* input = numberInput(menu, pos, width, scale, mod->getSavedValue<std::string>(key), allowed, 0, [this] { textChanged(nullptr); }, placeholder, font);
+        if (usingApi) {
+            input->setEnabled(false);
+            compat::inputLabel(input)->setOpacity(100);
+            input->getBGSprite()->setOpacity(40);
+        }
+        return input;
+    };
 
-    lbl = CCLabelBMFont::create("Record Audio:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, -58));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
+    name("Fade In:", { 25, -32 }, true);
+    fadeInInput = text({ 100, -32 }, 50, 0.5f, "render_fade_in_time", "0123456789.", "s", "bigFont.fnt");
+    toggle({ 130, -32 }, "render_fade_in", true);
+    name("Fade Out:", { 25, -58 }, true);
+    fadeOutInput = text({ 100, -58 }, 50, 0.5f, "render_fade_out_time", "0123456789.", "s", "bigFont.fnt");
+    toggle({ 130, -58 }, "render_fade_out", true);
+    name("File Extension:", { 110, -5 }, true, 0.3f);
+    extensionInput = text({ 209, -5 }, 46, 0.8f, "render_file_extension", "abcdefghijklmnopqrstuvwxyz0123456789.", "", "chatFont.fnt");
 
-    recordAudioToggle = CCMenuItemToggler::create(
-        CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-        CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-        this, menu_selector(RecordLayer::toggleSetting));
-    recordAudioToggle->setPosition(ccp(0, -58));
-    recordAudioToggle->setScale(0.555);
-    recordAudioToggle->toggle(mod->getSavedValue<bool>("render_record_audio"));
-    recordAudioToggle->setID("render_record_audio");
-    menu->addChild(recordAudioToggle);
+    auto slider = [&](char const* title, float y, char const* key) {
+        ui::label(menu, title, { 188, y }, 0.475f, 255, "goldFont.fnt");
+        auto* item = Slider::create(this, menu_selector(RenderSettingsLayer::onSlider), 1.f);
+        item->setPosition({ 188, y - 18 });
+        item->setAnchorPoint({ 0.f, 0.f });
+        item->setScale(0.545f);
+        item->setValue(mod->getSavedValue<double>(key));
+        menu->addChild(item);
+        return item;
+    };
+    sfxSlider = slider("SFX Volume", 42, "render_sfx_volume");
+    musicSlider = slider("Music Volume", 87, "render_music_volume");
 
-    lbl = CCLabelBMFont::create("Fade In:", "bigFont.fnt");
-    lbl->setPosition(ccp(25, -32));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
-
-    fadeInInput = TextInput::create(50.f, "s", "bigFont.fnt");
-    fadeInInput->setScale(0.5f);
-    fadeInInput->setPosition(ccp(100, -32));
-    fadeInInput->setString(Mod::get()->getSavedValue<std::string>("render_fade_in_time").c_str());
-    compat::onInputChanged(this, fadeInInput, [this](std::string const&) { textChanged(nullptr); });
-    compat::setInputFilter(fadeInInput, "0123456789.");
-    menu->addChild(fadeInInput);
-    
-    CCMenuItemToggler* toggle = CCMenuItemToggler::create(
-        CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-        CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-        this, menu_selector(RecordLayer::toggleSetting));
-    toggle->setPosition(ccp(130, -32));
-    toggle->setScale(0.555);
-    if (!usingApi) toggle->toggle(mod->getSavedValue<bool>("render_fade_in"));
-    toggle->setID("render_fade_in");
-    menu->addChild(toggle);
+    ui::textButton(menu, "Ok", { 67, -100 }, 0.875f, this, menu_selector(RenderSettingsLayer::close));
+    ui::textButton(menu, "Restore Defaults", { 211, -123 }, 0.375f, this, menu_selector(RenderSettingsLayer::onDefaults));
+    ui::frameButton(menu, "GJ_infoIcon_001.png", { 13, -22 }, 0.33f, this, menu_selector(RenderSettingsLayer::showInfoPopup))->setTag(1);
+    ui::frameButton(menu, "GJ_infoIcon_001.png", { 13, -48 }, 0.33f, this, menu_selector(RenderSettingsLayer::showInfoPopup))->setTag(0);
 
     if (usingApi) {
-        toggle->setCascadeOpacityEnabled(true);
-        toggle->setEnabled(false);
-        toggle->setOpacity(100);
-    }
-
-    lbl = CCLabelBMFont::create("Fade Out:", "bigFont.fnt");
-    lbl->setPosition(ccp(25, -58));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
-
-    lbl = CCLabelBMFont::create("File Extension:", "bigFont.fnt");
-    lbl->setPosition(ccp(110, -5));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.3f);
-    menu->addChild(lbl);
-    
-    if (usingApi) lbl->setOpacity(90);
-
-    extensionInput = TextInput::create(46.f, "", "chatFont.fnt");
-    extensionInput->setScale(0.8f);
-    extensionInput->setPosition(ccp(209, -5));
-    extensionInput->setString(Mod::get()->getSavedValue<std::string>("render_file_extension").c_str());
-    compat::onInputChanged(this, extensionInput, [this](std::string const&) { textChanged(nullptr); });
-    compat::setInputFilter(extensionInput, "abcdefghijklmnopqrstuvwxyz0123456789.");
-    menu->addChild(extensionInput);
-
-    fadeOutInput = TextInput::create(50.f, "s", "bigFont.fnt");
-    fadeOutInput->setScale(0.5f);
-    fadeOutInput->setPosition(ccp(100, -58));
-    fadeOutInput->setString(Mod::get()->getSavedValue<std::string>("render_fade_out_time").c_str());
-    compat::onInputChanged(this, fadeOutInput, [this](std::string const&) { textChanged(nullptr); });
-    compat::setInputFilter(fadeOutInput, "0123456789.");
-    menu->addChild(fadeOutInput);
-
-    toggle = CCMenuItemToggler::create(
-        CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-        CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-        this, menu_selector(RecordLayer::toggleSetting));
-    toggle->setPosition(ccp(130, -58));
-    toggle->setScale(0.555);
-    if (!usingApi) toggle->toggle(mod->getSavedValue<bool>("render_fade_out"));
-    toggle->setID("render_fade_out");
-    menu->addChild(toggle);
-
-    if (usingApi) {
-        toggle->setCascadeOpacityEnabled(true);
-        toggle->setEnabled(false);
-        toggle->setOpacity(100);
-    }
-
-    lbl = CCLabelBMFont::create("Hide Endscreen:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, -83));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.325);
-    menu->addChild(lbl);
-
-    toggle = CCMenuItemToggler::create(
-        CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-        CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-        this, menu_selector(RecordLayer::toggleSetting));
-    toggle->setPosition(ccp(0, -83));
-    toggle->setScale(0.555);
-    toggle->toggle(mod->getSavedValue<bool>("render_hide_endscreen"));
-    toggle->setID("render_hide_endscreen");
-    menu->addChild(toggle);
-
-    lbl = CCLabelBMFont::create("Hide Level Complete:", "bigFont.fnt");
-    lbl->setPosition(ccp(-105, -108));
-    lbl->setAnchorPoint({ 0, 0.5 });
-    lbl->setOpacity(200);
-    lbl->setScale(0.25);
-    menu->addChild(lbl);
-
-    toggle = CCMenuItemToggler::create(
-        CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"),
-        CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png"),
-        this, menu_selector(RecordLayer::toggleSetting));
-    toggle->setPosition(ccp(0, -108));
-    toggle->setScale(0.555);
-    toggle->toggle(mod->getSavedValue<bool>("render_hide_levelcomplete"));
-    toggle->setID("render_hide_levelcomplete");
-    menu->addChild(toggle);
-
-    lbl = CCLabelBMFont::create("SFX Volume", "goldFont.fnt");
-    lbl->setScale(0.475f);
-    lbl->setPosition({188, 42});
-    menu->addChild(lbl);
-
-    sfxSlider = Slider::create(
-		this,
-		menu_selector(RenderSettingsLayer::onSlider),
-		1.f
-	);
-	sfxSlider->setPosition({188, 24});
-	sfxSlider->setAnchorPoint({ 0.f, 0.f });
-	sfxSlider->setScale(0.545f);
-	sfxSlider->setValue(Mod::get()->getSavedValue<double>("render_sfx_volume"));
-	menu->addChild(sfxSlider);
-
-    lbl = CCLabelBMFont::create("Music Volume", "goldFont.fnt");
-    lbl->setScale(0.475f);
-    lbl->setPosition({188, 87});
-    menu->addChild(lbl);
-
-    musicSlider = Slider::create(
-		this,
-		menu_selector(RenderSettingsLayer::onSlider),
-		1.f
-	);
-	musicSlider->setPosition({188, 69});
-	musicSlider->setAnchorPoint({ 0.f, 0.f });
-	musicSlider->setScale(0.545f);
-	musicSlider->setValue(Mod::get()->getSavedValue<double>("render_music_volume"));
-	menu->addChild(musicSlider);
-
-    ButtonSprite* spr = ButtonSprite::create("Ok");
-    spr->setScale(0.875);
-    CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(RenderSettingsLayer::close));
-    btn->setPosition(ccp(67, -100));
-    menu->addChild(btn);
-
-    spr = ButtonSprite::create("Restore Defaults");
-    spr->setScale(0.375f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(RenderSettingsLayer::onDefaults));
-    btn->setPosition({211, -123});
-    menu->addChild(btn);
-
-    CCSprite* spr2 = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-    spr2->setScale(0.33f);
-    btn = CCMenuItemSpriteExtra::create(spr2, this, menu_selector(RenderSettingsLayer::showInfoPopup));
-    btn->setPosition({13, -22});
-    btn->setTag(1);
-    menu->addChild(btn);
-
-    spr2 = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
-    spr2->setScale(0.33f);
-    btn = CCMenuItemSpriteExtra::create(spr2, this, menu_selector(RenderSettingsLayer::showInfoPopup));
-    btn->setPosition({13, -48});
-    btn->setTag(0);
-    menu->addChild(btn);
-
-    if (usingApi) {
-        argsInput->m_textLabel->setOpacity(100);
-        audioArgsInput->m_textLabel->setOpacity(100);
-
-        argsInput->setID("disabled-input"_spr);
-        audioArgsInput->setID("disabled-input"_spr);
-
-        extensionInput->setEnabled(false);
-        compat::inputLabel(extensionInput)->setOpacity(100);
-        extensionInput->getBGSprite()->setOpacity(40);
-
-        fadeOutInput->setEnabled(false);
-        compat::inputLabel(fadeOutInput)->setOpacity(100);
-        fadeOutInput->getBGSprite()->setOpacity(40);
-
-        fadeInInput->setEnabled(false);
-        compat::inputLabel(fadeInInput)->setOpacity(100);
-        fadeInInput->getBGSprite()->setOpacity(40);
-
-        onlySongToggle->setCascadeOpacityEnabled(true);
-        onlySongToggle->setEnabled(false);
-        onlySongToggle->setOpacity(100);
+        for (auto* input : { argsInput, audioArgsInput }) {
+            input->m_textLabel->setOpacity(100);
+            input->setID("disabled-input"_spr);
+        }
     }
 
     return true;

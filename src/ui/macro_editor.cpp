@@ -3,7 +3,9 @@
 
 #include <Geode/modify/FLAlertLayer.hpp>
 
-MacroEditLayer* editLayer = nullptr;
+static MacroEditLayer* editLayer = nullptr;
+
+static constexpr char const* btnNames[] = { "Jump", "Left", "Right", "Jump", "Left", "Right" };
 
 #ifdef GEODE_IS_WINDOWS
 
@@ -75,25 +77,16 @@ MacroEditLayer::~MacroEditLayer() {
 };
 
 void MacroEditLayer::onClose(CCObject*) {
-    if (!saved) {
-        geode::createQuickPopup(
-            "Exit",
-            "<cr>Exit</c> without applying changes?",
-            "Cancel", "Yes",
-            [this](auto, bool btn2) {
-                if (!btn2) return;
-                editLayer = nullptr;
-                this->setKeypadEnabled(false);
-                this->setTouchEnabled(false);
-                this->removeFromParentAndCleanup(true);
-            }
-        );
-    } else {
+    auto close = [this] {
         editLayer = nullptr;
         this->setKeypadEnabled(false);
         this->setTouchEnabled(false);
         this->removeFromParentAndCleanup(true);
-    }
+    };
+    if (saved) return close();
+
+    geode::createQuickPopup("Exit", "<cr>Exit</c> without applying changes?", "Cancel", "Yes",
+        [close](auto, bool btn2) { if (btn2) close(); });
 }
 
 void MacroEditLayer::updateHover(cocos2d::CCPoint pos) {
@@ -120,7 +113,7 @@ void MacroEditLayer::updateHover(cocos2d::CCPoint pos) {
 
 bool MacroEditLayer::setup() {
     Utils::setBackgroundColor(m_bgSprite);
-    
+
     CCMenu* menu = CCMenu::create();
     menu->setID("main-menu");
     m_mainLayer->addChild(menu);
@@ -129,269 +122,59 @@ bool MacroEditLayer::setup() {
     selectedInputMenu->setID("selected-input-menu");
     m_mainLayer->addChild(selectedInputMenu);
 
-    CCLabelBMFont* lbl = CCLabelBMFont::create("Edit Macro", "goldFont.fnt");
-    lbl->setPosition({117, 104});
-    lbl->setScale(0.55f);
-    menu->addChild(lbl);
-
-    inputCountLbl = CCLabelBMFont::create("Inputs: 156", "chatFont.fnt");
-    inputCountLbl->setPosition({-187, 112});
-    inputCountLbl->setAnchorPoint({0, 0.5});
-    inputCountLbl->setOpacity(99);
-    inputCountLbl->setScale(0.45f);
-    menu->addChild(inputCountLbl);
-
-    notSavedLabel = CCLabelBMFont::create("*", "chatFont.fnt");
-    notSavedLabel->setPosition({-3, 94});
-    notSavedLabel->setScale(0.7f);
-    notSavedLabel->setOpacity(139);
+    ui::label(menu, "Edit Macro", { 117, 104 }, 0.55f, 255, "goldFont.fnt");
+    inputCountLbl = ui::leftLabel(menu, "", { -187, 112 }, 0.45f, 99, "chatFont.fnt");
+    notSavedLabel = ui::label(menu, "*", { -3, 94 }, 0.7f, 139, "chatFont.fnt");
     notSavedLabel->setVisible(false);
-    menu->addChild(notSavedLabel);
+    noInputsLabel1 = ui::label(menu, "Empty", { -91, 0 }, 0.85f, 174);
+    noInputsLabel2 = ui::label(menu, "No Input", { 117, 0 }, 0.625f, 174);
 
-    noInputsLabel1 = CCLabelBMFont::create("Empty", "bigFont.fnt");
-    noInputsLabel1->setOpacity(174);
-    noInputsLabel1->setPositionX(-91);
-    noInputsLabel1->setScale(0.85f);
-    menu->addChild(noInputsLabel1);
-
-    noInputsLabel2 = CCLabelBMFont::create("No Input", "bigFont.fnt");
-    noInputsLabel2->setOpacity(174);
-    noInputsLabel2->setPositionX(117);
-    noInputsLabel2->setScale(0.625f);
-    menu->addChild(noInputsLabel2);
-
-    hoveredBg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
+    hoveredBg = ui::box(menu, { -91, 0 }, { 471, 65 }, 0.375f, 44);
     hoveredBg->setColor({ 255, 255, 255 });
-    hoveredBg->setOpacity(44);
-    hoveredBg->setScale(0.375f);
-    hoveredBg->setPositionX(-91);
-    hoveredBg->setAnchorPoint({ 0.5, 0.5 });
-    hoveredBg->setContentSize({ 471, 65 });
     hoveredBg->setVisible(false);
-    menu->addChild(hoveredBg);
-
-    selectedBg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
+    selectedBg = ui::box(menu, { -91, 0 }, { 471, 65 }, 0.375f, 44);
     selectedBg->setColor({ 232, 255, 0 });
-    selectedBg->setOpacity(44);
-    selectedBg->setScale(0.375f);
-    selectedBg->setPositionX(-91);
-    selectedBg->setAnchorPoint({ 0.5, 0.5 });
-    selectedBg->setContentSize({ 471, 65 });
-    menu->addChild(selectedBg);
+    listBg = ui::box(menu, { -91, 0 }, { 194, 209 }, 1.f, 78);
+    selectedInputBg = ui::box(menu, { 117, 4 }, { 151, 167 }, 1.f, 78);
 
-    listBg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    listBg->setColor({ 0,0,0 });
-    listBg->setOpacity(78);
-    listBg->setPositionX(-91);
-    listBg->setAnchorPoint({ 0.5, 0.5 });
-    listBg->setContentSize({ 194, 209 });
-    menu->addChild(listBg);
-
-    selectedInputBg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    selectedInputBg->setColor({ 0,0,0 });
-    selectedInputBg->setOpacity(78);
-    selectedInputBg->setPosition({117, 4});
-    selectedInputBg->setAnchorPoint({ 0.5, 0.5 });
-    selectedInputBg->setContentSize({ 151, 167 });
-    menu->addChild(selectedInputBg);
-
-    CCSprite* spr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    spr->setScale(0.55f);
-    pageLeftBtn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchPage));
+    pageLeftBtn = ui::frameButton(menu, "GJ_arrow_01_001.png", { -199, 0 }, 0.55f, this, menu_selector(MacroEditLayer::switchPage));
     pageLeftBtn->setID("left");
-    pageLeftBtn->setPositionX(-199);
-    menu->addChild(pageLeftBtn);
+    CCSprite* arrow = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+    arrow->setFlipX(true);
+    pageRightBtn = ui::button(menu, arrow, { 17, 0 }, 0.55f, this, menu_selector(MacroEditLayer::switchPage));
 
-    spr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    spr->setFlipX(true);
-    spr->setScale(0.55f);
-    pageRightBtn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchPage));
-    pageRightBtn->setPositionX(17);
-    menu->addChild(pageRightBtn);
+    saveBtn = ui::textButton(menu, "Apply", { 185, -99 }, 0.5f, this, menu_selector(MacroEditLayer::onSave));
+    ui::textButton(menu, "Merge", { 72, -99 }, 0.5f, this, menu_selector(MacroEditLayer::onMerge));
+    ui::textButton(menu, "Clear", { 128.5f, -99 }, 0.5f, this, menu_selector(MacroEditLayer::onClear));
+    ui::frameButton(menu, "GJ_plusBtn_001.png", { 23.5f, -94 }, 0.45f, this, menu_selector(MacroEditLayer::onAddInput));
+    deleteBtn = ui::frameButton(menu, "GJ_deleteSongBtn_001.png", { 23.5f, -64 }, 0.55f, this, menu_selector(MacroEditLayer::onRemoveInput));
 
-    ButtonSprite* btnSpr = ButtonSprite::create("Apply");
-    btnSpr->setScale(0.5f);
-    saveBtn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(MacroEditLayer::onSave));
-    saveBtn->setPosition({185, -99});
-    menu->addChild(saveBtn);
+    ui::label(menu, "Page", { 23.5f, 108 }, 0.26f);
+    pageInput = numberInput(menu, { 23.5f, 91 }, 36, 0.55f, "", "0123456789", 5, [this] { onPageTextChanged(pageInput->getString()); });
 
-    btnSpr = ButtonSprite::create("Merge");
-    btnSpr->setScale(0.5f);
-    CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(MacroEditLayer::onMerge));
-    btn->setPosition({72, -99});
-    menu->addChild(btn);
+    ui::label(menu, "Selected Input", { 117, 73 }, 0.4f, 196);
 
-    btnSpr = ButtonSprite::create("Clear");
-    btnSpr->setScale(0.5f);
-    btn = CCMenuItemSpriteExtra::create(btnSpr, this, menu_selector(MacroEditLayer::onClear));
-    btn->setPosition({128.5, -99});
-    menu->addChild(btn);
+    // A name, and the value between two arrows. Returns the value's label.
+    constexpr float x = 57.f;
+    auto row = [&](char const* name, float y, SEL_MenuHandler callback, bool text = true) -> CCLabelBMFont* {
+        ui::leftLabel(selectedInputMenu, name, { x, y }, 0.375f);
+        ui::frameButton(selectedInputMenu, "edit_leftBtn_001.png", { x + 62, y }, 0.55f, this, callback)->setID("left");
+        ui::frameButton(selectedInputMenu, "edit_rightBtn_001.png", { x + 120, y }, 0.55f, this, callback);
+        if (!text) return nullptr;
 
-	spr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png");
-    spr->setScale(0.45f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::onAddInput));
-    btn->setPosition({23.5, -94});
-    menu->addChild(btn);
+        ui::box(selectedInputMenu, { x + 91, y }, { 140, 60 }, 0.3125f, 90);
+        return ui::label(selectedInputMenu, "", { x + 91, y }, 0.375f);
+    };
 
-    spr = CCSprite::createWithSpriteFrameName("GJ_deleteSongBtn_001.png");
-    spr->setScale(0.55f);
-    deleteBtn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::onRemoveInput));
-    deleteBtn->setPosition({23.5, -64});
-    menu->addChild(deleteBtn);
-
-    lbl = CCLabelBMFont::create("Page", "bigFont.fnt");
-    lbl->setPosition({23.5, 108});
-    lbl->setScale(0.26f);
-    menu->addChild(lbl);
-
-    pageInput = TextInput::create(36, "0");
-    compat::setInputFilter(pageInput, "0123456789");
-    compat::setInputMaxChars(pageInput, 5);
-    compat::onInputChanged(this, pageInput, [this](std::string const& text) { onPageTextChanged(text); });
-    pageInput->setPosition({23.5, 91});
-    pageInput->setScale(0.55f);
-    menu->addChild(pageInput);
-
-    float xPos = 57.f;
-    float yPos = 44.5f;
-
-    lbl = CCLabelBMFont::create("Selected Input", "bigFont.fnt");
-    lbl->setPosition({117, 73});
-    lbl->setOpacity(196);
-    lbl->setScale(0.4f);
-    menu->addChild(lbl);
-
-    lbl = CCLabelBMFont::create("Frame: ", "bigFont.fnt");
-    lbl->setScale(0.375f);
-    lbl->setAnchorPoint({0, 0.5});
-    lbl->setPosition({xPos, yPos});
-    selectedInputMenu->addChild(lbl);
-
-    frameInput = TextInput::create(70, "236");
-    frameInput->setPosition({xPos + 91, yPos});
-    frameInput->setScale(0.625f);
-    compat::setInputFilter(frameInput, "0123456789");
-    compat::setInputMaxChars(frameInput, 8);
-    compat::onInputChanged(this, frameInput, [this](std::string const& text) { onFrameTextChanged(text); });
-    selectedInputMenu->addChild(frameInput);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchFrame));
-    btn->setPosition({xPos + 62, yPos});
-    btn->setID("left");
-    selectedInputMenu->addChild(btn);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchFrame));
-    btn->setPosition({xPos + 120, yPos});
-    selectedInputMenu->addChild(btn);
-
-    lbl = CCLabelBMFont::create("Button: ", "bigFont.fnt");
-    lbl->setAnchorPoint({0, 0.5});
-    lbl->setScale(0.375f);
-    lbl->setPosition({xPos, yPos - 35});
-    selectedInputMenu->addChild(lbl);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchButton));
-    btn->setPosition({xPos + 62, yPos - 35});
-    btn->setID("left");
-    selectedInputMenu->addChild(btn);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchButton));
-    btn->setPosition({xPos + 120, yPos - 35});
-    selectedInputMenu->addChild(btn);
-    
-    CCScale9Sprite* bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setColor({ 0,0,0 });
-    bg->setScale(0.3125f);
-    bg->setOpacity(90);
-    bg->setPosition({xPos + 91, yPos - 35});
-    bg->setAnchorPoint({ 0.5, 0.5 });
-    bg->setContentSize({ 140, 60 });
-    selectedInputMenu->addChild(bg);
-
-    buttonLabel = CCLabelBMFont::create("Left", "bigFont.fnt");
-    buttonLabel->setScale(0.375f);
-    buttonLabel->setPosition({xPos + 91, yPos - 35});
-    selectedInputMenu->addChild(buttonLabel);
-
-    lbl = CCLabelBMFont::create("Action: ", "bigFont.fnt");
-    lbl->setAnchorPoint({0, 0.5});
-    lbl->setScale(0.375f);
-    lbl->setPosition({xPos, yPos - 66});
-    selectedInputMenu->addChild(lbl);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchAction));
-    btn->setPosition({xPos + 62, yPos - 66});
-    selectedInputMenu->addChild(btn);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchAction));
-    btn->setPosition({xPos + 120, yPos - 66});
-    selectedInputMenu->addChild(btn);
-    
-    bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setColor({ 0,0,0 });
-    bg->setScale(0.3125f);
-    bg->setOpacity(90);
-    bg->setPosition({xPos + 91, yPos - 66});
-    bg->setAnchorPoint({ 0.5, 0.5 });
-    bg->setContentSize({ 140, 60 });
-    selectedInputMenu->addChild(bg);
-
-    actionLabel = CCLabelBMFont::create("Hold", "bigFont.fnt");
-    actionLabel->setScale(0.375f);
-    actionLabel->setPosition({xPos + 91, yPos - 66});
-    selectedInputMenu->addChild(actionLabel);
-
-    lbl = CCLabelBMFont::create("Player: ", "bigFont.fnt");
-    lbl->setAnchorPoint({0, 0.5});
-    lbl->setScale(0.375f);
-    lbl->setPosition({xPos, yPos - 97});
-    selectedInputMenu->addChild(lbl);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_leftBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchPlayer));
-    btn->setPosition({xPos + 62, yPos - 97});
-    selectedInputMenu->addChild(btn);
-
-    spr = CCSprite::createWithSpriteFrameName("edit_rightBtn_001.png");
-    spr->setScale(0.55f);
-    btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(MacroEditLayer::switchPlayer));
-    btn->setPosition({xPos + 120, yPos - 97});
-    selectedInputMenu->addChild(btn);
-
-    bg = CCScale9Sprite::create("square02b_001.png", { 0, 0, 80, 80 });
-    bg->setColor({ 0,0,0 });
-    bg->setScale(0.3125f);
-    bg->setOpacity(90);
-    bg->setPosition({xPos + 91, yPos - 97});
-    bg->setAnchorPoint({ 0.5, 0.5 });
-    bg->setContentSize({ 140, 60 });
-    selectedInputMenu->addChild(bg);
-
-    playerLabel = CCLabelBMFont::create("One", "bigFont.fnt");
-    playerLabel->setScale(0.375f);
-    playerLabel->setPosition({xPos + 91, yPos - 97});
-    selectedInputMenu->addChild(playerLabel);
+    row("Frame: ", 44.5f, menu_selector(MacroEditLayer::switchFrame), false);
+    frameInput = numberInput(selectedInputMenu, { x + 91, 44.5f }, 70, 0.625f, "", "0123456789", 8, [this] { onFrameTextChanged(frameInput->getString()); });
+    buttonLabel = row("Button: ", 9.5f, menu_selector(MacroEditLayer::switchButton));
+    actionLabel = row("Action: ", -21.5f, menu_selector(MacroEditLayer::switchAction));
+    playerLabel = row("Player: ", -52.5f, menu_selector(MacroEditLayer::switchPlayer));
 
     for (int i = 0; i < 7; i++) {
-        CCLabelBMFont* lbl = CCLabelBMFont::create("_____________________", "chatFont.fnt");
-        lbl->setPosition(ccp(-91, 93.5 - (i * 29)));
-        lbl->setColor(ccc3(0, 0, 0));
-        lbl->setOpacity(80);
-        menu->addChild(lbl);
-        separators.push_back(lbl);
+        separators.push_back(ui::label(menu, "_____________________", { -91, 93.5f - i * 29 }, 1.f, 80, "chatFont.fnt"));
+        separators.back()->setColor({ 0, 0, 0 });
     }
 
     inputs = Global::get().macro.inputs;
@@ -406,12 +189,8 @@ bool MacroEditLayer::setup() {
     updateSaved();
 
     editLayer = this;
+    centerContent();
 
-    cocos2d::CCPoint offset = (CCDirector::sharedDirector()->getWinSize() - m_mainLayer->getContentSize()) / 2;
-    m_mainLayer->setPosition(m_mainLayer->getPosition() - offset);
-    m_closeBtn->setPosition(m_closeBtn->getPosition() + offset);
-    m_bgSprite->setPosition(m_bgSprite->getPosition() + offset);
-    
     return true;
 }
 
@@ -466,75 +245,24 @@ void MacroEditLayer::loadPage(int page) {
     if (selectedInput == -1)
         selectInput(pageInputs.size() - 1);
 
-    for (int i = 0; i < pageInputs.size(); i ++) {
-        float height1 = 78.f - (i * 29.f);
-        float height2 = 67.f - (i * 29.f);
-
+    for (size_t i = 0; i < pageInputs.size(); i++) {
         InputText inp = getInputText(pageInputs[i]);
+        float y = 78.f - i * 29.f;
 
-        CCLabelBMFont* lbl = CCLabelBMFont::create("Frame", "chatFont.fnt");
-        lbl->setScale(0.525f);
-        lbl->setOpacity(134);
-        lbl->setPosition({-153, height1});
-
-        pageMenu->addChild(lbl);
-        
-        lbl = CCLabelBMFont::create(inp.frame.c_str(), "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setOpacity(218);
-        lbl->setPosition({-153, height2});
-
-        pageMenu->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Button", "chatFont.fnt");
-        lbl->setScale(0.525f);
-        lbl->setOpacity(134);
-        lbl->setPosition({-112, height1});
-
-        pageMenu->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(inp.button.c_str(), "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setOpacity(218);
-        lbl->setPosition({-112, height2});
-
-        pageMenu->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Action", "chatFont.fnt");
-        lbl->setScale(0.525f);
-        lbl->setOpacity(134);
-        lbl->setPosition({-69, height1});
-
-        pageMenu->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(inp.action.c_str(), "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setOpacity(218);
-        lbl->setPosition({-69, height2});
-
-        pageMenu->addChild(lbl);
-
-        lbl = CCLabelBMFont::create("Player", "chatFont.fnt");
-        lbl->setScale(0.525f);
-        lbl->setOpacity(134);
-        lbl->setPosition({-31, height1});
-
-        pageMenu->addChild(lbl);
-
-        lbl = CCLabelBMFont::create(inp.player.c_str(), "chatFont.fnt");
-        lbl->setScale(0.55f);
-        lbl->setOpacity(218);
-        lbl->setPosition({-31, height2});
-
-        pageMenu->addChild(lbl);
+        struct { char const* name; std::string const& value; float x; } const columns[] = {
+            { "Frame", inp.frame, -153 }, { "Button", inp.button, -112 }, { "Action", inp.action, -69 }, { "Player", inp.player, -31 }
+        };
+        for (auto const& column : columns) {
+            ui::label(pageMenu, column.name, { column.x, y }, 0.525f, 134, "chatFont.fnt");
+            ui::label(pageMenu, column.value, { column.x, y - 11 }, 0.55f, 218, "chatFont.fnt");
+        }
     }
-
 }
 
 InputText MacroEditLayer::getInputText(input const& input) {
     InputText ret = {
         std::to_string(input.frame),
-        btnNames.contains(input.button) ? btnNames.at(input.button) : std::to_string(input.button),
+        input.button >= 1 && input.button <= 6 ? btnNames[input.button - 1] : std::to_string(input.button),
         Macro::isPlayerTwo(input, twoPlayers) ? "Two" : "One",
         input.down ? "Hold" : "Release"
     };
@@ -854,26 +582,10 @@ void MacroEditLayer::onSave(CCObject*) {
 
             onClose(nullptr);
 
-            CCArray* children = CCDirector::sharedDirector()->getRunningScene()->getChildren();
-            for (auto child : CCArrayExt<CCObject*>(children)) {
-                if (RecordLayer* layer = typeinfo_cast<RecordLayer*>(child)) {
-                    static_cast<FLAlertLayer*>(layer)->keyBackClicked();
-                    break;
-                }
-            }
+            if (g.layer) static_cast<RecordLayer*>(g.layer)->onClose(nullptr);
 
             RecordLayer::openMenu(true);
             MacroEditLayer::open(true);
-
-            Loader::get()->queueInMainThread([] {
-                CCArray* children = CCDirector::sharedDirector()->getRunningScene()->getChildren();
-                for (auto child : CCArrayExt<CCObject*>(children)) {
-                    if (MacroEditLayer* layer = typeinfo_cast<MacroEditLayer*>(child)) {
-                        editLayer = layer;
-                        break;
-                    }
-                }
-            });
 
             Notification::create("Applied", NotificationIcon::Success)->show();
         }
@@ -894,14 +606,12 @@ void MacroEditLayer::updateSaved() {
     saved = inputs == ogInputs;
 
     notSavedLabel->setVisible(!saved);
-    saveBtn->setEnabled(!saved);
     toggleSaveButton(!saved);
 
     inputCountLbl->setString(fmt::format("Inputs: {}", inputs.size()).c_str());
 }
 
 void MacroEditLayer::onClear(CCObject*) {
-    auto& g = Global::get();
     if (inputs.empty()) return;
 
     geode::createQuickPopup(
@@ -919,25 +629,8 @@ void MacroEditLayer::onClear(CCObject*) {
 }
 
 void MacroEditLayer::onMerge(CCObject*) {
-    geode::Popup* layer = nullptr;
-    if (Global::get().layer)
-        layer = typeinfo_cast<geode::Popup*>(Global::get().layer);
-    else {
-        CCArray* children = CCDirector::sharedDirector()->getRunningScene()->getChildren();
-        for (auto child : CCArrayExt<CCObject*>(children)) {
-            if (typeinfo_cast<RecordLayer*>(child)) {
-                layer = typeinfo_cast<geode::Popup*>(child);
-                break;
-            }
-        }
-    }
-
-    if (!layer) {
-        onClose(nullptr);
-        return;
-    }
-
-    LoadMacroLayer::open(layer, this, false);
+    if (auto* layer = Global::get().layer) LoadMacroLayer::open(layer, this, false);
+    else onClose(nullptr);
 }
 
 void MacroEditLayer::mergeMacro(std::vector<input> mergeInputs, bool players[2], bool overwrite) {
