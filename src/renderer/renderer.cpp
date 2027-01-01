@@ -1,10 +1,12 @@
 #include "../includes.hpp"
 #include "../ui/game_ui.hpp"
 #include "../utils/subprocess.hpp"
+#ifdef GEODE_IS_WINDOWS
+#include "pixels.hpp"
+#endif
 
 #include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
-#include <Geode/modify/EndLevelLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/CCScheduler.hpp>
 #include <Geode/modify/CCParticleSystemQuad.hpp>
@@ -65,21 +67,6 @@ class $modify(PlayLayer) {
         }
     }
     
-};
-
-class $modify(EndLevelLayer) {
-    
-    void customSetup() {
-        EndLevelLayer::customSetup();
-
-        if (!PlayLayer::get()) return;
-        if (Global::get().renderer.recording && PlayLayer::get()->m_levelEndAnimationStarted && Mod::get()->getSavedValue<bool>("render_hide_endscreen")) {
-            Loader::get()->queueInMainThread([self = Ref<EndLevelLayer>(this)] {
-                self->setVisible(false);
-            });
-        }
-    }
-
 };
 
 class $modify(FMODAudioEngine) {
@@ -235,6 +222,12 @@ namespace {
         return std::filesystem::exists(path, ec) && path.filename() == "ffmpeg.exe";
     }
 
+    // The end screen stays out of the video with "Hide endscreen".
+    void showEndScreen(PlayLayer* pl, bool visible) {
+        if (!pl->m_levelEndAnimationStarted || !Mod::get()->getSavedValue<bool>("render_hide_endscreen")) return;
+        if (auto* layer = pl->getChildByType<EndLevelLayer>(0)) layer->setVisible(visible);
+    }
+
     // The render options are saved as text. 0 if it isn't a number.
     int savedNumber(char const* key) {
         return geode::utils::numFromString<int>(Mod::get()->getSavedValue<std::string>(key)).unwrapOr(0);
@@ -244,7 +237,43 @@ namespace {
         return value >= min && value <= max;
     }
 
+    constexpr std::string_view defaultVideoArgs = "colorspace=all=bt709:iall=bt470bg:fast=1";
+
 #ifdef GEODE_IS_WINDOWS
+    // While a render runs the game doesn't wait for the screen, each picture on it
+    // would cost up to a whole refresh.
+    void waitForScreen(bool wait) {
+        static int before = -1;
+
+        HMODULE module = GetModuleHandleW(L"opengl32.dll");
+        auto find = module ? reinterpret_cast<PROC(WINAPI*)(LPCSTR)>(GetProcAddress(module, "wglGetProcAddress")) : nullptr;
+        if (!find) return;
+        auto get = reinterpret_cast<int(WINAPI*)()>(find("wglGetSwapIntervalEXT"));
+        auto set = reinterpret_cast<BOOL(WINAPI*)(int)>(find("wglSwapIntervalEXT"));
+        if (!get || !set) return;
+
+        if (!wait && before == -1) {
+            before = get();
+            set(0);
+        }
+        else if (wait && before != -1) {
+            set(before);
+            before = -1;
+        }
+    }
+
+    // The usual options come down to yuv420p in BT.709. The mod makes that itself
+    // then: half the data for ffmpeg, which has no filters left to run.
+    bool canSendYuv(std::string const& videoArgs, std::string const& args) {
+        constexpr std::string_view format = "-pix_fmt yuv420p";
+        size_t at = args.find(format);
+        if (videoArgs != defaultVideoArgs || at == std::string::npos) return false;
+
+        size_t end = at + format.size();
+        return (end == args.size() || args[end] == ' ') && args.find("-pix_fmt", end) == std::string::npos
+            && args.find("-vf") == std::string::npos && args.find("-filter") == std::string::npos;
+    }
+
     // Everything ffmpeg.exe prints during a render, it has no window to show it.
     std::filesystem::path ffmpegLog() {
         return Utils::toStd(Mod::get()->getSaveDir() / "ffmpeg.log");
@@ -447,7 +476,6 @@ void Renderer::start() {
 
     dontRender = true;
     recording = true;
-    frameHasData = false;
     writerDone = false;
     saving = true;
     startedAudio = false;
@@ -503,10 +531,15 @@ void Renderer::start() {
     bool fadeOut = pl->m_levelSettings->m_fadeOut;
     int bitrateApi = geode::utils::numFromString<int64_t>(mod->getSavedValue<std::string>("render_bitrate")).unwrapOr(30) * 1000000;
 
-    currentFrame.resize(width * height * 3, 0);
+    waiting.clear();
+    spare.clear();
+    maxWaiting = std::clamp<size_t>((96 << 20) / renderer.frameSize(), 2, 8);
     renderedFrames.clear();
     renderer.begin();
     changeRes(false);
+#ifdef GEODE_IS_WINDOWS
+    waitForScreen(false);
+#endif
 
     ffmpeg::RenderSettings settings;
     settings.m_pixelFormat = ffmpeg::PixelFormat::RGB24;
@@ -533,6 +566,8 @@ void Renderer::start() {
             {
                 std::lock_guard guard(lock);
                 writerDone = true;
+                waiting.clear();
+                spare.clear();
             }
             frameSignal.notify_all();
         };
@@ -558,7 +593,7 @@ void Renderer::start() {
         if (!codec.empty()) codec = "-c:v " + codec + " ";
         if (!bitrate.empty()) bitrate = "-b:v " + bitrate + " ";
         if (extraArgs.empty()) extraArgs = "-pix_fmt yuv420p";
-        if (videoArgs.empty()) videoArgs = "colorspace=all=bt709:iall=bt470bg:fast=1";
+        if (videoArgs.empty()) videoArgs = defaultVideoArgs;
 
         float fadeInTime = geode::utils::numFromString<float>(Mod::get()->getSavedValue<std::string>("render_fade_in_time")).unwrapOr(0.f);
         bool fadeInVideo = Mod::get()->getSavedValue<bool>("render_fade_in") && fadeInTime != 0.f;
@@ -570,6 +605,7 @@ void Renderer::start() {
         #ifdef GEODE_IS_WINDOWS
         subprocess::Popen process;
         subprocess::Connection connection;
+        bool sendYuv = false;
         #endif
 
         if (fadeInVideo)
@@ -589,10 +625,19 @@ void Renderer::start() {
             
         } else {
             #ifdef GEODE_IS_WINDOWS
+            sendYuv = canSendYuv(videoArgs, extraArgs);
+
             auto run = [&](std::string const& input) {
+                std::string colors, filters;
+                if (sendYuv) {
+                    colors = "-color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 ";
+                    if (!fadeArgs.empty()) filters = fmt::format(" -vf \"{}\"", fadeArgs.substr(1)); // without the comma
+                }
+                else filters = fmt::format(" -vf \"vflip,{}{}\"", videoArgs, fadeArgs);
+
                 command = fmt::format(
-                    "\"{}\" -y -f rawvideo -pix_fmt rgb24 -s {}x{} -r {} -i {} {}{}{} -vf \"vflip,{}{}\" -an \"{}\" ",
-                    ffmpegPath, width, height, fps, input, codec, bitrate, extraArgs, videoArgs, fadeArgs, path
+                    "\"{}\" -y -f rawvideo -pix_fmt {} {}-s {}x{} -r {} -i {} {}{}{}{}{} -an \"{}\" ",
+                    ffmpegPath, sendYuv ? "yuv420p" : "rgb24", colors, width, height, fps, input, codec, bitrate, colors, extraArgs, filters, path
                 );
                 log::info("Executing: {}", command);
                 process = subprocess::Popen(command, ffmpegLog().wstring());
@@ -614,30 +659,40 @@ void Renderer::start() {
             #endif
         }
 
-        // Trades places with currentFrame, so no frame is copied.
-        std::vector<uint8_t> frame(static_cast<size_t>(width) * height * 3);
+        std::vector<uint8_t> frame;
         size_t frames = 0;
+#ifdef GEODE_IS_WINDOWS
+        size_t pixelCount = static_cast<size_t>(width) * height;
+        std::vector<uint8_t> converted(sendYuv ? pixels::yuvSize(width, height) : pixelCount * 3);
+#else
+        std::vector<uint8_t>& converted = frame;
+#endif
 
         while (true) {
             {
                 std::unique_lock guard(lock);
                 // Nothing announces the end of the recording, hence the timeout.
-                frameSignal.wait_for(guard, std::chrono::milliseconds(20), [this] { return static_cast<bool>(frameHasData); });
+                frameSignal.wait_for(guard, std::chrono::milliseconds(20), [this] { return !waiting.empty(); });
 
-                if (!frameHasData) {
+                if (waiting.empty()) {
                     if (recording || pause || recordingAudio) continue;
                     break;
                 }
 
-                frame.swap(currentFrame);
-                frameHasData = false;
+                if (!frame.empty()) spare.push_back(std::move(frame));
+                frame = std::move(waiting.front());
+                waiting.pop_front();
             }
             frameSignal.notify_all();
             frames++;
             filmed++;
 
+#ifdef GEODE_IS_WINDOWS
+            (sendYuv ? pixels::toYuv : pixels::toRgb)(frame.data(), converted.data(), width, height);
+#endif
+
             if (usingApi) {
-                auto res = ffmpeg.writeFrame(frame);
+                auto res = ffmpeg.writeFrame(converted);
                 if (res.isErr()) {
                     fail(fmt::format("FFmpeg API failed: {}", res.unwrapErr()));
                     ffmpeg.stop();
@@ -646,9 +701,9 @@ void Renderer::start() {
             }
             #ifdef GEODE_IS_WINDOWS
             else if (connection.open())
-                connection.write(frame.data(), frame.size());
+                connection.write(converted.data(), converted.size());
             else
-                process.m_stdin.write(frame.data(), frame.size());
+                process.m_stdin.write(converted.data(), converted.size());
             #endif
         }
 
@@ -725,10 +780,6 @@ void Renderer::start() {
 
             Loader::get()->queueInMainThread([] {
                 Notification::create("Render Saved Without Audio", NotificationIcon::Success)->show();
-                if (!Mod::get()->getSavedValue<bool>("render_hide_endscreen")) return;
-                if (PlayLayer* pl = PlayLayer::get())
-                    if (EndLevelLayer* layer = pl->getChildByType<EndLevelLayer>(0))
-                        layer->setVisible(true);
             });
 
             return;
@@ -895,6 +946,7 @@ void Renderer::stop(int frame) {
     if (usingApi && audioMode == AudioMode::Song) audioMode = AudioMode::Off;
 
     if (PlayLayer* pl = PlayLayer::get()) {
+        showEndScreen(pl, true);
 
         if (pl->m_isPaused && audioMode == AudioMode::Record && !liveAudio) {
             if (PauseLayer* layer = Global::getPauseLayer()) {
@@ -921,6 +973,9 @@ void Renderer::stop(int frame) {
     }
 
     pause = false;
+#ifdef GEODE_IS_WINDOWS
+    waitForScreen(true);
+#endif
     renderer.end();
     changeRes(true);
 }
@@ -1013,25 +1068,13 @@ void MyRenderTexture::draw(PlayLayer* pl) {
     CCDirector::sharedDirector()->setViewport();
 }
 
-void MyRenderTexture::read(std::vector<uint8_t>& rgb) {
+void MyRenderTexture::read(std::vector<uint8_t>& pixels) {
+    pixels.resize(frameSize());
 #ifdef GEODE_IS_WINDOWS
     glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[(written - pending--) % bufferCount]);
 
     if (auto* from = static_cast<uint8_t const*>(glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY))) {
-        uint8_t* to = rgb.data();
-        size_t count = static_cast<size_t>(width) * height;
-
-        // Each write is a byte too long, the last one wouldn't fit.
-        for (size_t i = 0; i + 1 < count; i++, from += 4, to += 3) {
-            uint32_t pixel;
-            std::memcpy(&pixel, from, 4);
-            pixel = ((pixel >> 16) & 0xFF) | (pixel & 0xFF00) | ((pixel & 0xFF) << 16);
-            std::memcpy(to, &pixel, 4);
-        }
-        to[0] = from[2];
-        to[1] = from[1];
-        to[2] = from[0];
-
+        std::memcpy(pixels.data(), from, pixels.size());
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     }
 
@@ -1041,7 +1084,7 @@ void MyRenderTexture::read(std::vector<uint8_t>& rgb) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
     glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
 #endif
 }
@@ -1057,8 +1100,10 @@ void MyRenderTexture::show() {
 void Renderer::captureFrame() {
     {
         Stopwatch timer { spent.draw };
+        PlayLayer* pl = PlayLayer::get();
         Interface::updateOverlays();
-        renderer.draw(PlayLayer::get());
+        showEndScreen(pl, false);
+        renderer.draw(pl);
     }
     filming = true;
     shot++;
@@ -1093,14 +1138,23 @@ void Renderer::setVolumes(float sfx, float music) {
     fmod->m_backgroundMusicChannel->setVolume(music);
 }
 
-// Gives the oldest frame to the writer's thread, once that took the one before.
+// Gives the oldest frame to the writer's thread, once there's room for it.
 void Renderer::handOver() {
     Stopwatch timer { spent.ffmpeg };
+    std::vector<uint8_t> frame;
     {
         std::unique_lock guard(lock);
-        frameSignal.wait(guard, [this] { return !frameHasData || writerDone; });
-        renderer.read(currentFrame);
-        frameHasData = !writerDone;
+        frameSignal.wait(guard, [this] { return waiting.size() < maxWaiting || writerDone; });
+        if (!spare.empty()) {
+            frame = std::move(spare.back());
+            spare.pop_back();
+        }
+    }
+
+    renderer.read(frame);
+    {
+        std::lock_guard guard(lock);
+        if (!writerDone) waiting.push_back(std::move(frame));
     }
     frameSignal.notify_all();
 }

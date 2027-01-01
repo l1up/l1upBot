@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 
 enum AudioMode {
     Off = 0,
@@ -33,7 +34,15 @@ public:
     bool full() const { return true; }
     bool hasFrames() const { return false; }
 #endif
-    void read(std::vector<uint8_t>& rgb); // the oldest one
+    void read(std::vector<uint8_t>& pixels); // the oldest one
+
+    // What read() gives, the bottom row first: BGRA on Windows, RGB elsewhere.
+#ifdef GEODE_IS_WINDOWS
+    static constexpr int pixelSize = 4;
+#else
+    static constexpr int pixelSize = 3;
+#endif
+    size_t frameSize() const { return static_cast<size_t>(width) * height * pixelSize; }
 
 private:
     unsigned fbo = 0;
@@ -51,7 +60,6 @@ public:
 
     Renderer() : width(1920), height(1080), fps(60) {}
 
-    volatile bool frameHasData;
     bool recording = false;
     bool pause = false;
     int audioMode = 0;
@@ -101,9 +109,13 @@ public:
 
     MyRenderTexture renderer;
     ffmpeg::events::Recorder ffmpeg;
-    std::vector<uint8_t> currentFrame;
+    // Frames on their way to the writer's thread, and used ones to fill again. A few
+    // in between keep both sides busy when one of them takes a moment longer.
+    std::deque<std::vector<uint8_t>> waiting;
+    std::vector<std::vector<uint8_t>> spare;
+    size_t maxWaiting = 2;
     std::mutex lock;
-    // Told whenever frameHasData or writerDone changes.
+    // Told whenever `waiting` or writerDone changes.
     std::condition_variable frameSignal;
     bool writerDone = false;             // nobody takes frames any more
     std::atomic<bool> saving = false;    // the last render's thread is still at work
