@@ -1,3 +1,6 @@
+# 3.0.0
+* Optmizationahh
+
 # 2.5.0
 * Fixed Frame Stepper input delay in specific cases
 * Added warning icon when enabling cheats

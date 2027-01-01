@@ -2,7 +2,10 @@
 
 #pragma once
 #include <Windows.h>
+#include <winsock2.h>
 #include <string>
+
+#pragma comment(lib, "ws2_32")
 
 namespace subprocess {
 
@@ -107,6 +110,96 @@ namespace subprocess {
             CloseHandle(m_proc_info.hProcess);
             CloseHandle(m_proc_info.hThread);
             return exit_code;
+        }
+    };
+
+    inline bool isWine() {
+        HMODULE module = GetModuleHandleW(L"ntdll.dll");
+        return module && GetProcAddress(module, "wine_get_version");
+    }
+
+    // Hands data to a program on this computer through a local connection. Under Wine
+    // that is more than twice as fast as a pipe, where everything takes a detour.
+    class Connection {
+        SOCKET m_listener = INVALID_SOCKET;
+        SOCKET m_socket = INVALID_SOCKET;
+        int m_port = 0;
+        bool m_started = false;
+
+        static void closeSocket(SOCKET& socket) {
+            if (socket != INVALID_SOCKET) closesocket(socket);
+            socket = INVALID_SOCKET;
+        }
+
+    public:
+        Connection() = default;
+        Connection(Connection const&) = delete;
+        ~Connection() {
+            close();
+            if (m_started) WSACleanup();
+        }
+
+        bool open() const { return m_socket != INVALID_SOCKET; }
+        int port() const { return m_port; }
+
+        bool listen() {
+            WSADATA data;
+            m_started = m_started || WSAStartup(MAKEWORD(2, 2), &data) == 0;
+            if (!m_started) return false;
+
+            m_listener = socket(AF_INET, SOCK_STREAM, 0);
+            if (m_listener == INVALID_SOCKET) return false;
+            SetHandleInformation(reinterpret_cast<HANDLE>(m_listener), HANDLE_FLAG_INHERIT, 0);
+
+            int buffer = 4 << 20;
+            setsockopt(m_listener, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<char const*>(&buffer), sizeof(buffer));
+
+            sockaddr_in address = {}; // any free port, only for this computer
+            address.sin_family = AF_INET;
+            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            int size = sizeof(address);
+
+            if (bind(m_listener, reinterpret_cast<sockaddr*>(&address), size) != 0 || ::listen(m_listener, 1) != 0
+                || getsockname(m_listener, reinterpret_cast<sockaddr*>(&address), &size) != 0) {
+                closeSocket(m_listener);
+                return false;
+            }
+            m_port = ntohs(address.sin_port);
+            return true;
+        }
+
+        // False if the program ends, or takes forever, without having connected.
+        bool accept(HANDLE process) {
+            for (int i = 0; i < 300 && !open(); i++) {
+                fd_set waiting = {};
+                waiting.fd_count = 1;
+                waiting.fd_array[0] = m_listener;
+                timeval time = { 0, 100000 };
+
+                if (select(0, &waiting, nullptr, nullptr, &time) > 0) m_socket = ::accept(m_listener, nullptr, nullptr);
+                else if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT) break;
+            }
+            closeSocket(m_listener);
+            if (!open()) return false;
+
+            SetHandleInformation(reinterpret_cast<HANDLE>(m_socket), HANDLE_FLAG_INHERIT, 0);
+            return true;
+        }
+
+        void write(const void* data, size_t size) {
+            auto* from = static_cast<const char*>(data);
+            while (size > 0) {
+                int sent = send(m_socket, from, static_cast<int>(size < 262144 ? size : 262144), 0);
+                if (sent <= 0) return;
+                from += sent;
+                size -= static_cast<size_t>(sent);
+            }
+        }
+
+        void close() {
+            if (open()) shutdown(m_socket, 1); // nothing more comes, what was sent still arrives
+            closeSocket(m_socket);
+            closeSocket(m_listener);
         }
     };
 }

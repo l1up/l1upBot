@@ -66,6 +66,62 @@ public:
         return true;
     }
 
+    // Windows only: from here on FMOD makes sound when mix() asks for it and never by
+    // itself, so the level can run at any speed and the sound still fits. Nothing is
+    // heard meanwhile.
+    bool takeOver(FMOD::System* system) {
+        giveBack();
+        unsigned int length = 0;
+        if (!system || system->getOutput(&m_output) != FMOD_OK || system->getDSPBufferSize(&length, nullptr) != FMOD_OK || length == 0) return false;
+        if (system->getSoftwareFormat(&m_rate, nullptr, nullptr) != FMOD_OK || m_rate <= 0) m_rate = sampleRate;
+        if (system->setOutput(FMOD_OUTPUTTYPE_NOSOUND_NRT) != FMOD_OK) return false;
+
+        m_system = system;
+        m_blockLength = length;
+        m_credit = maxCredit;
+        m_lastMix = {};
+        return true;
+    }
+
+    void giveBack() {
+        if (!m_system) return;
+        if (m_system->setOutput(m_output) != FMOD_OK) m_system->setOutput(FMOD_OUTPUTTYPE_AUTODETECT);
+        m_system = nullptr;
+    }
+
+    bool tookOver() const { return m_system != nullptr; }
+    bool mixing() const { return m_mixing; }
+    double blockSeconds() const { return static_cast<double>(m_blockLength) / m_rate; }
+
+    // Makes the next bit of sound. It's only recorded with `keep`.
+    void mix(bool keep) {
+        // Music is read from its file on another thread, which has to keep up.
+        constexpr double maxSpeed = 8.0;
+        double length = blockSeconds();
+        for (;;) {
+            auto now = std::chrono::steady_clock::now();
+            m_credit = std::min(maxCredit, m_credit + std::chrono::duration<double>(now - m_lastMix).count() * maxSpeed);
+            m_lastMix = now;
+            if (m_credit >= length) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        m_credit -= length;
+
+        int before = m_calls;
+        m_keep = keep;
+        m_mixing = true;
+        m_system->update();
+        m_mixing = false;
+        m_keep = true;
+
+        // Everything is paused. It still takes its time in the video.
+        if (keep && m_dsp && m_calls == before) {
+            std::lock_guard guard(m_lock);
+            m_blocks.emplace_back(static_cast<size_t>(m_blockLength) * 2);
+            m_moments += m_blockLength;
+        }
+    }
+
     // What was recorded stays until it's taken.
     void stop() {
         m_pacing = false;
@@ -224,6 +280,7 @@ private:
         };
 
         self->m_calls++;
+        if (!self->m_keep) return FMOD_OK;
         int peak = 0;
 
         std::vector<int16_t> block(static_cast<size_t>(length) * 2);
@@ -253,6 +310,15 @@ private:
     std::string m_problem;
     std::atomic<int> m_calls = 0;
     std::atomic<int> m_peak = 0;
+
+    static constexpr double maxCredit = 0.1;
+    FMOD::System* m_system = nullptr;     // only while it's taken over
+    FMOD_OUTPUTTYPE m_output = FMOD_OUTPUTTYPE_AUTODETECT;
+    unsigned int m_blockLength = 0;
+    bool m_mixing = false;
+    std::atomic<bool> m_keep = true;
+    double m_credit = 0.0;                // seconds of sound that may be made right away
+    std::chrono::steady_clock::time_point m_lastMix = {};
 
     std::thread m_pacer;
     std::condition_variable m_paceSignal;

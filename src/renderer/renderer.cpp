@@ -85,12 +85,11 @@ class $modify(EndLevelLayer) {
 class $modify(FMODAudioEngine) {
 
     int playEffect(compat::String path, float speed, float p2, float volume) {
-        if (path == "explode_11.ogg" && Global::get().renderer.recording) return 0;
+        auto& r = Global::get().renderer;
+        if (path == "explode_11.ogg" && r.recording && !r.liveAudio) return 0;
+        if (path == "playSound_01.ogg" && (r.recordingAudio || r.liveAudio)) return 0;
 
-        if (path != "playSound_01.ogg" || !Global::get().renderer.recordingAudio)
-            return FMODAudioEngine::playEffect(path, speed, p2, volume);
-
-        return 0;
+        return FMODAudioEngine::playEffect(path, speed, p2, volume);
     }
 
 };
@@ -176,15 +175,21 @@ class $modify(CCScheduler) {
         float step = 1.f / Global::getTPS();
         float done = 0.f;
 
+        auto before = r.spent;
         do {
             CCScheduler::update(step);
+            r.moveSound(step);
             done += step;
-        } while (r.recording && Clock::now() - start < std::chrono::milliseconds(45));
+        } while (r.recording && Clock::now() - start < std::chrono::milliseconds(90));
 
-        // The music goes along, objects that move to it would be out of time.
+        double all = std::chrono::duration<double>(Clock::now() - start).count();
+        r.spent.game += all - (r.spent.draw - before.draw) - (r.spent.ffmpeg - before.ffmpeg) - (r.spent.sound - before.sound);
+
+        // Sound that plays by itself has to go along, objects that move to the music
+        // would be out of time.
         float real = std::chrono::duration<float>(start - r.lastBurst).count();
         r.lastBurst = start;
-        if (real > 0.f && real < 1.f) {
+        if (!r.capture.tookOver() && real > 0.f && real < 1.f) {
             r.pace += (r.lastSteps / real - r.pace) * 0.2f;
             Global::updatePitch(std::clamp(r.pace, 0.1f, 8.f));
         }
@@ -195,7 +200,35 @@ class $modify(CCScheduler) {
 
 };
 
+#ifdef GEODE_IS_WINDOWS
+// The game has FMOD make sound with every step, the renderer does it instead.
+static FMOD_RESULT F_API updateSound(FMOD::System* self) {
+    auto& capture = Global::get().renderer.capture;
+    return capture.tookOver() && !capture.mixing() ? FMOD_OK : self->update();
+}
+
+static bool canTakeOver = false;
+
+$execute {
+    void* update = nullptr;
+    if (HMODULE module = GetModuleHandleW(L"fmod.dll"))
+        update = reinterpret_cast<void*>(GetProcAddress(module, "?update@System@FMOD@@QEAA?AW4FMOD_RESULT@@XZ"));
+
+    if (update) canTakeOver = Mod::get()->hook(update, &updateSound, "FMOD::System::update").isOk();
+    if (!canTakeOver) log::warn("FMOD::System::update can't be hooked, renders record the audio on their own");
+}
+#endif
+
 namespace {
+
+    using Clock = std::chrono::steady_clock;
+
+    // Adds the time until the end of the block.
+    struct Stopwatch {
+        double& total;
+        Clock::time_point start = Clock::now();
+        ~Stopwatch() { total += std::chrono::duration<double>(Clock::now() - start).count(); }
+    };
 
     bool isFfmpegExe(std::filesystem::path const& path) {
         std::error_code ec;
@@ -443,6 +476,26 @@ void Renderer::start() {
     }
 
     audioEnd = "";
+    liveAudio = false;
+    shot = 0;
+    sinceShot = unfilmed = 0.0;
+    spent = {};
+    started = Clock::now();
+
+#ifdef GEODE_IS_WINDOWS
+    if (canTakeOver && capture.takeOver(fmod->m_system)) {
+        Global::updatePitch(1.f);
+
+        if (audioMode == AudioMode::Record) {
+            liveAudio = startedAudio = capture.start(fmod->m_system);
+            fmod->m_globalChannel->getVolume(&ogSFXVol);
+            fmod->m_backgroundMusicChannel->getVolume(&ogMusicVol);
+            if (!liveAudio) log::warn("Render: the audio can't be recorded with the video: {}", capture.problem());
+        }
+    }
+    else log::warn("Render: FMOD can't be taken over, the audio is recorded after the video");
+#endif
+
     log::info("Render: starting with {}, audio mode {}, song \"{}\"", usingApi ? "FFmpeg API" : "ffmpeg.exe", audioMode, Utils::toUtf8(songFile));
 
     float songOffset = pl->m_levelSettings->m_songOffset + (fmod->m_musicOffset / 1000.f) + (levelStartFrame / Global::getTPS());
@@ -516,6 +569,7 @@ void Renderer::start() {
         std::string command;
         #ifdef GEODE_IS_WINDOWS
         subprocess::Popen process;
+        subprocess::Connection connection;
         #endif
 
         if (fadeInVideo)
@@ -535,25 +589,28 @@ void Renderer::start() {
             
         } else {
             #ifdef GEODE_IS_WINDOWS
-            command = fmt::format(
-                "\"{}\" -y -f rawvideo -pix_fmt rgb24 -s {}x{} -r {} -i - {}{}{} -vf \"vflip,{}{}\" -an \"{}\" ",
-                ffmpegPath,
-                std::to_string(width),
-                std::to_string(height),
-                std::to_string(fps),
-                codec,
-                bitrate,
-                extraArgs,
-                videoArgs,
-                fadeArgs,
-                path
-            );
-
-            log::info("Executing: {}", command);
+            auto run = [&](std::string const& input) {
+                command = fmt::format(
+                    "\"{}\" -y -f rawvideo -pix_fmt rgb24 -s {}x{} -r {} -i {} {}{}{} -vf \"vflip,{}{}\" -an \"{}\" ",
+                    ffmpegPath, width, height, fps, input, codec, bitrate, extraArgs, videoArgs, fadeArgs, path
+                );
+                log::info("Executing: {}", command);
+                process = subprocess::Popen(command, ffmpegLog().wstring());
+            };
 
             std::error_code ec;
             std::filesystem::remove(ffmpegLog(), ec);
-            process = subprocess::Popen(command, ffmpegLog().wstring());
+
+            // Wine's pipes only manage about 60 frames a second.
+            if (subprocess::isWine() && connection.listen()) {
+                run(fmt::format("tcp://127.0.0.1:{}", connection.port()));
+                if (!connection.accept(process.m_proc_info.hProcess)) {
+                    log::warn("Render: ffmpeg.exe didn't connect, using a pipe");
+                    process.close();
+                    run("-");
+                }
+            }
+            else run("-");
             #endif
         }
 
@@ -588,6 +645,8 @@ void Renderer::start() {
                 }
             }
             #ifdef GEODE_IS_WINDOWS
+            else if (connection.open())
+                connection.write(frame.data(), frame.size());
             else
                 process.m_stdin.write(frame.data(), frame.size());
             #endif
@@ -598,6 +657,7 @@ void Renderer::start() {
         }
         else {
             #ifdef GEODE_IS_WINDOWS
+            connection.close();
             if (process.close()) {
                 logFfmpegError();
                 Loader::get()->queueInMainThread([] {
@@ -810,6 +870,21 @@ void Renderer::stop(int frame) {
     while (renderer.hasFrames()) handOver();
     filming = false;
 
+    double videoLength = static_cast<double>(shot) / fps;
+    if (recording) {
+        double real = std::chrono::duration<double>(Clock::now() - started).count();
+        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s, drawing {:.2f}s, waiting for ffmpeg {:.2f}s, sound {:.2f}s",
+            shot, real, real > 0.0 ? videoLength / real : 0.0, spent.game, spent.draw, spent.ffmpeg, spent.sound);
+    }
+
+    if (liveAudio) {
+        while (capture.seconds() < videoLength) capture.mix(true); // of the last frame
+        capture.stop();
+        setVolumes(ogSFXVol, ogMusicVol);
+        audioEnd = "the video ends here";
+    }
+    capture.giveBack();
+
     renderedFrames.clear();
     finishFrame = Global::getCurrentFrame() + Global::get().deathOffset;
     pause = true;
@@ -821,7 +896,7 @@ void Renderer::stop(int frame) {
 
     if (PlayLayer* pl = PlayLayer::get()) {
 
-        if (pl->m_isPaused && audioMode == AudioMode::Record) {
+        if (pl->m_isPaused && audioMode == AudioMode::Record && !liveAudio) {
             if (PauseLayer* layer = Global::getPauseLayer()) {
                 CCScene* scene = CCDirector::sharedDirector()->getRunningScene();
                 if (RecordLayer* xdbot = scene->getChildByType<RecordLayer>(0))
@@ -834,10 +909,10 @@ void Renderer::stop(int frame) {
             finishFrame = 0;
         }
 
-    } else
+    } else if (!liveAudio)
         audioMode = AudioMode::Off;
 
-    if (audioMode == AudioMode::Record) {
+    if (audioMode == AudioMode::Record && !liveAudio) {
         recordingAudio = true;
         dontRecordAudio = true;
         restartTries = 0;
@@ -980,15 +1055,47 @@ void MyRenderTexture::show() {
 }
 
 void Renderer::captureFrame() {
-    Interface::updateOverlays();
-    renderer.draw(PlayLayer::get());
+    {
+        Stopwatch timer { spent.draw };
+        Interface::updateOverlays();
+        renderer.draw(PlayLayer::get());
+    }
     filming = true;
+    shot++;
+    sinceShot = 0.0;
 
     if (renderer.full()) handOver();
 }
 
+// Makes the sound of the time that just passed in the game.
+void Renderer::moveSound(double dt) {
+    if (!capture.tookOver()) return;
+    Stopwatch timer { spent.sound };
+    if (liveAudio) setVolumes(SFXVolume, musicVolume);
+
+    double frame = 1.0 / fps;
+    sinceShot += dt;
+
+    // Before the first frame, or while the player respawns: the game goes on, but
+    // it's not in the video.
+    if (!liveAudio || shot == 0 || sinceShot > std::max(0.1, frame * 3.0)) {
+        for (unfilmed += dt; unfilmed > 0.0; unfilmed -= capture.blockSeconds()) capture.mix(false);
+        return;
+    }
+
+    // The last frame began when it was drawn.
+    double length = (shot - 1) * frame + std::min(sinceShot, frame);
+    while (capture.seconds() < length) capture.mix(true);
+}
+
+void Renderer::setVolumes(float sfx, float music) {
+    fmod->m_globalChannel->setVolume(sfx);
+    fmod->m_backgroundMusicChannel->setVolume(music);
+}
+
 // Gives the oldest frame to the writer's thread, once that took the one before.
 void Renderer::handOver() {
+    Stopwatch timer { spent.ffmpeg };
     {
         std::unique_lock guard(lock);
         frameSignal.wait(guard, [this] { return !frameHasData || writerDone; });
@@ -1060,7 +1167,7 @@ void Renderer::handleRecording(PlayLayer* pl, int frame) {
             int correctMusicTime = static_cast<int>((static_cast<float>(pl->m_gameState.m_levelTime) + pl->m_levelSettings->m_songOffset) * 1000);
             correctMusicTime += fmod->m_musicOffset;
 
-            if (fmod->getMusicTimeMS(0) - correctMusicTime >= 110)
+            if (!capture.tookOver() && fmod->getMusicTimeMS(0) - correctMusicTime >= 110)
                 fmod->setMusicTimeMS(correctMusicTime, true, 0);
 
             captureFrame();
@@ -1193,11 +1300,7 @@ void Renderer::stopAudio(char const* why) {
     log::info("Render: audio attempt over, {}. The level ran for {:.2f}s in {:.2f}s, {:.2f}s of sound, the video has {:.2f}s", why, audioTime, real, capture.seconds(), videoSeconds());
 
     // Not changed yet if it never got to start.
-    if (startedAudio) {
-        auto fmod = FMODAudioEngine::sharedEngine();
-        fmod->m_globalChannel->setVolume(ogSFXVol);
-        fmod->m_backgroundMusicChannel->setVolume(ogMusicVol);
-    }
+    if (startedAudio) setVolumes(ogSFXVol, ogMusicVol);
 
     recordingAudio = false;
     if (PlayLayer* pl = PlayLayer::get())
@@ -1208,8 +1311,7 @@ void Renderer::stopAudio(char const* why) {
 void Renderer::handleAudioRecording(PlayLayer* pl, int frame) {
     auto& g = Global::get();
     
-	fmod->m_globalChannel->setVolume(SFXVolume);
-	fmod->m_backgroundMusicChannel->setVolume(musicVolume);
+    setVolumes(SFXVolume, musicVolume);
 
     if (!pl) {
         g.renderer.stopAudio("the level was closed");

@@ -77,9 +77,16 @@ public:
     bool withMacro = false;
     int pauseAttempts = 0;
 
-    // The audio is recorded in a second attempt. It starts counting with the
-    // level's clock, like the video.
     AudioCapture capture;
+
+    // Where FMOD can be taken over, the audio is recorded together with the video.
+    bool liveAudio = false;
+    int shot = 0;                                               // frames, with those still on the graphics card
+    double sinceShot = 0.0;                                     // game time
+    double unfilmed = 0.0;                                      // sound that no frame needs, still to be made
+
+    // Elsewhere that takes a second attempt. It starts counting with the level's
+    // clock, like the video.
     bool audioBegun = false;
     double audioClock = 0.0;                                    // the level's, in this attempt
     double audioTime = 0.0;                                     // of the video, over all its attempts
@@ -113,12 +120,16 @@ public:
     bool soundOnly() const { return recordingAudio && startedAudio; }
 
     bool filming = false;                                       // there's a frame to show
+    struct { double game = 0, draw = 0, ffmpeg = 0, sound = 0; } spent; // seconds, for the log
+    std::chrono::steady_clock::time_point started = {};
     float pace = 1.f;                                           // level time per real time
     float lastSteps = 0.f;
     std::chrono::steady_clock::time_point lastBurst = {};
 
     void captureFrame();
     void handOver();
+    void moveSound(double dt);
+    void setVolumes(float sfx, float music);
     void changeRes(bool og);
 
     void start();
