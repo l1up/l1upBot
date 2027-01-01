@@ -3,6 +3,9 @@
 * Added warning icon when enabling cheats
 * Added update checker
 * Fixed dumbass show trajectory messing with physics cause why
+* Fixed FFmpeg bugs
+* Fixed audio not recording on render
+* + other fixes
 
 # 2.4.0
 * Added Frame Stepper
