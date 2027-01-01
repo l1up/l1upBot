@@ -1,10 +1,12 @@
 #include "../includes.hpp"
 #include "../ui/game_ui.hpp"
 #include "../utils/subprocess.hpp"
+#include "../hacks/frame_stepper.hpp"
 #ifdef GEODE_IS_WINDOWS
 #include "pixels.hpp"
 #endif
 
+#include <set>
 #include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -164,9 +166,13 @@ class $modify(CCScheduler) {
 
         auto before = r.spent;
         do {
-            CCScheduler::update(step);
-            r.moveSound(step);
-            done += step;
+            r.together = r.stepsForUpdate(pl);
+            r.updates++;
+            float length = step * r.together;
+            CCScheduler::update(length);
+            r.together = 1;
+            r.moveSound(length);
+            done += length;
         } while (r.recording && Clock::now() - start < std::chrono::milliseconds(90));
 
         double all = std::chrono::duration<double>(Clock::now() - start).count();
@@ -239,6 +245,14 @@ namespace {
 
     constexpr std::string_view defaultVideoArgs = "colorspace=all=bt709:iall=bt470bg:fast=1";
 
+    // Levels where a macro didn't work with several steps in one update, until the
+    // game is closed.
+    std::set<std::string> singleStepLevels;
+
+    std::string levelKey(GJGameLevel* level) {
+        return fmt::format("{} {}", level->m_levelID.value(), std::string(level->m_levelName));
+    }
+
 #ifdef GEODE_IS_WINDOWS
     // While a render runs the game doesn't wait for the screen, each picture on it
     // would cost up to a whole refresh.
@@ -285,6 +299,29 @@ namespace {
         constexpr size_t limit = 2000;
         if (text.size() > limit) text.erase(0, text.size() - limit);
         log::error("Render: ffmpeg.exe failed. The last it said: {}", text.empty() ? "nothing" : text);
+    }
+
+    // Runs ffmpeg.exe to its end. Under Wine it sometimes doesn't start, without a
+    // word, and works the next time.
+    bool runFfmpeg(std::string const& command) {
+        for (int i = 1;; i++) {
+            std::error_code ec;
+            auto path = ffmpegLog();
+            std::filesystem::remove(path, ec);
+
+            auto process = subprocess::Popen(command, path.wstring());
+            bool started = process.m_proc_info.hProcess != nullptr;
+            int code = process.close();
+            if (code == 0) return true;
+
+            bool silent = std::filesystem::file_size(path, ec) == 0 || ec;
+            log::warn("Render: ffmpeg.exe {} with code {}{}", started ? "ended" : "didn't start", code, silent ? ", it printed nothing" : "");
+            if (!silent || i == 4) {
+                logFfmpegError();
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(300 * i));
+        }
     }
 #endif
 
@@ -509,6 +546,12 @@ void Renderer::start() {
     sinceShot = unfilmed = 0.0;
     spent = {};
     started = Clock::now();
+    together = 1;
+    updates = 0;
+
+    // A time warp changes how long the steps are, which has to take effect right away.
+    bool timeWarp = std::ranges::any_of(CCArrayExt<GameObject*>(pl->m_objects), [](GameObject* object) { return object->m_objectID == 1935; });
+    canCombine = Mod::get()->getSettingValue<bool>("render_combine_steps") && !timeWarp && !singleStepLevels.contains(levelKey(pl->m_level));
 
 #ifdef GEODE_IS_WINDOWS
     if (canTakeOver && capture.takeOver(fmod->m_system)) {
@@ -824,8 +867,7 @@ void Renderer::start() {
                 command = fmt::format("\"{}\" -i \"{}\" -vf \"fade=t=out:st={}:d={}\" {}{}-c:a copy \"{}\"", ffmpegPath, path, fadeOutStart, std::to_string(fadeOutTime), codec, bitrate, path + "_temp" + extension);
 
                 log::info("Executing (Fade Out): {}", command);
-                process = subprocess::Popen(command, ffmpegLog().wstring());
-                if (!process.close()) {
+                if (runFfmpeg(command)) {
                     std::error_code ec;
                     std::filesystem::remove(videoPath, ec);
                     if (ec) log::warn("Failed to remove old render file.");
@@ -834,7 +876,7 @@ void Renderer::start() {
                         std::filesystem::rename(Utils::toPath(path + "_temp" + extension), videoPath, ec);
                         if (ec) log::warn("Failed to rename temp render file.");
                     }
-                } else logFfmpegError();
+                }
             }
 
             if (audioMode == AudioMode::Record) {
@@ -883,9 +925,7 @@ void Renderer::start() {
 
                 log::info("Executing (Audio): {}", command);
 
-                auto process = subprocess::Popen(command, ffmpegLog().wstring());
-                if (process.close()) {
-                    logFfmpegError();
+                if (!runFfmpeg(command)) {
                     Loader::get()->queueInMainThread([] {
                         FLAlertLayer::create("Error", "There was an error adding the song. Wrong Audio Args.", "Ok")->show();
                     });
@@ -924,8 +964,8 @@ void Renderer::stop(int frame) {
     double videoLength = static_cast<double>(shot) / fps;
     if (recording) {
         double real = std::chrono::duration<double>(Clock::now() - started).count();
-        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s, drawing {:.2f}s, waiting for ffmpeg {:.2f}s, sound {:.2f}s",
-            shot, real, real > 0.0 ? videoLength / real : 0.0, spent.game, spent.draw, spent.ffmpeg, spent.sound);
+        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s ({} updates), drawing {:.2f}s, waiting for ffmpeg {:.2f}s, sound {:.2f}s",
+            shot, real, real > 0.0 ? videoLength / real : 0.0, spent.game, updates, spent.draw, spent.ffmpeg, spent.sound);
     }
 
     if (liveAudio) {
@@ -1095,6 +1135,32 @@ void MyRenderTexture::show() {
     preview->setPosition(screen / 2.f);
     preview->setScale(std::min(screen.width / size.width, screen.height / size.height));
     preview->visit();
+}
+
+// Up to the next frame of the video, where nothing needs the steps on their own.
+int Renderer::stepsForUpdate(PlayLayer* pl) {
+    auto& g = Global::get();
+    if (!canCombine || fps == 0 || Global::getTPS() != 240.f || 240 % fps != 0) return 1;
+
+    if (g.state != state::playing || !g.macro.xdBotMacro || !g.macro.progressFrames || !g.macro.deaths.empty()) return 1;
+    if (g.firstAttempt || g.restart || g.continuing || dontRender || FrameStepper::holding()) return 1;
+    if (pl->m_player1->m_isDead || pl->m_hasCompletedLevel || pl->m_levelEndAnimationStarted) return 1;
+    if (pl->m_resumeTimer > 0 || pl->m_gameState.m_timeWarp != 1.f) return 1;
+
+    int frame = Global::getCurrentFrame();
+    int steps = 240 / static_cast<int>(fps);
+    return frame > 10 ? steps - frame % steps : 1;
+}
+
+// The player died where the macro doesn't. What's left is filmed with single steps, in
+// the attempt that follows.
+void Renderer::desynced(PlayLayer* pl) {
+    if (!canCombine || updates == 0 || macroFinished()) return;
+    canCombine = false;
+    singleStepLevels.insert(levelKey(pl->m_level));
+
+    log::warn("Render: the player died at frame {}, going on with single steps", Global::getCurrentFrame());
+    Notification::create("The macro went out of sync. Render again, slower but exact", NotificationIcon::Warning, 5.f)->show();
 }
 
 void Renderer::captureFrame() {

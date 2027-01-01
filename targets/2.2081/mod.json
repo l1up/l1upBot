@@ -148,6 +148,12 @@
 			"type": "bool",
 			"default": true
 		},
+		"render_combine_steps": {
+			"name": "Combine Steps on Render",
+			"description": "Renders faster by running all physics steps of a video frame in one update, like the game does at 60 FPS. Turn it off if a macro goes out of sync only while rendering.",
+			"type": "bool",
+			"default": true
+		},
 		"menu_show_button": {
 			"name": "Button on Pause Menu",
 			"description": "Shows the bot's button on the pause menu.",

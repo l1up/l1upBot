@@ -35,8 +35,11 @@ class $modify(PlayLayer) {
         // so is anything before the audio's own attempt. The game also "kills" the
         // player with its anticheat spike when an attempt starts, that isn't a death.
         auto& r = Global::get().renderer;
-        if (r.recordingAudio && r.startedAudio && (p0 == m_player1 || p0 == m_player2) && p1 != m_anticheatSpike && p0->m_isDead && !r.deathRecorded())
-            r.stopAudio("the player died");
+        bool died = (p0 == m_player1 || p0 == m_player2) && p1 != m_anticheatSpike && p0->m_isDead;
+        if (!died || (!r.recording && !r.recordingAudio) || r.deathRecorded()) return;
+
+        if (r.recording) r.desynced(this);
+        else if (r.startedAudio) r.stopAudio("the player died");
     }
 
     void showNewBest(bool po, int p1, int p2, bool p3, bool p4, bool p5) {

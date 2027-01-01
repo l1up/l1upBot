@@ -125,6 +125,11 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
 
         double tick = tickLength();
 
+        if (g.renderer.recording && g.renderer.together > 1) {
+            g.leftOver = 0.0;
+            return GJBaseGameLayer::update(static_cast<float>(tick * g.renderer.together));
+        }
+
         if (FrameStepper::holding()) {
             g.leftOver = 0.0;
 
@@ -203,12 +208,13 @@ class $modify(PhysicsBGL, GJBaseGameLayer) {
         double warp = m_gameState.m_timeWarp <= 1.f ? m_gameState.m_timeWarp : 1.0;
         double step = warp * tick;
 
-        // Lock Delta: every update is exactly one step (or nothing while resuming).
+        // Lock Delta: every update is exactly one step (or nothing while resuming), a
+        // render can ask for more.
         // No remainder is carried, so an attempt, a checkpoint load or a pause can't
         // leave the next step with a different size.
         if (g.lockDelta || FrameStepper::holding()) {
             m_extraDelta = 0.0;
-            return dt > 0.f ? step : 0.0;
+            return dt > 0.f ? step * (g.renderer.recording ? g.renderer.together : 1) : 0.0;
         }
 
         double total = dt + m_extraDelta;

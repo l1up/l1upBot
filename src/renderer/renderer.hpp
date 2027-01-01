@@ -91,6 +91,11 @@ public:
     bool liveAudio = false;
     int shot = 0;                                               // frames, with those still on the graphics card
     double sinceShot = 0.0;                                     // game time
+    // The game runs all steps of a frame in one update, like it does when it's played
+    // at 60 FPS, instead of one update for each.
+    int together = 1;                                           // steps of the current update
+    bool canCombine = false;
+    int updates = 0;
     double unfilmed = 0.0;                                      // sound that no frame needs, still to be made
 
     // Elsewhere that takes a second attempt. It starts counting with the level's
@@ -140,6 +145,8 @@ public:
 
     void captureFrame();
     void handOver();
+    int stepsForUpdate(PlayLayer* pl);
+    void desynced(PlayLayer* pl);
     void moveSound(double dt);
     void setVolumes(float sfx, float music);
     void changeRes(bool og);
