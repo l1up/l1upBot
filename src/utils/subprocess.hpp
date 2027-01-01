@@ -1,8 +1,8 @@
 #ifdef GEODE_IS_WINDOWS
 
 #pragma once
+// Windows.h already brings the socket API (winsock.h); winsock2.h clashes with it.
 #include <Windows.h>
-#include <winsock2.h>
 #include <string>
 
 #pragma comment(lib, "ws2_32")
