@@ -144,6 +144,20 @@ class $modify(GJBaseGameLayer) {
 
 float leftOver = 0.f;
 
+// Nothing is filmed while the audio is recorded, so the level isn't drawn: a heavy
+// one would lag, and the sound with it.
+class $modify(GJBaseGameLayer) {
+
+    void visit() {
+        if (!Global::get().renderer.soundOnly() || static_cast<GJBaseGameLayer*>(PlayLayer::get()) != this)
+            return GJBaseGameLayer::visit();
+
+        if (CCNode* lbl = getChildByID("recording-audio-label"_spr))
+            lbl->visit();
+    }
+
+};
+
 class $modify(CCScheduler) {
 
     void update(float dt) {
@@ -189,6 +203,21 @@ namespace {
     bool between(int value, int min, int max) {
         return value >= min && value <= max;
     }
+
+#ifdef GEODE_IS_WINDOWS
+    // Everything ffmpeg.exe prints during a render, it has no window to show it.
+    std::filesystem::path ffmpegLog() {
+        return Utils::toStd(Mod::get()->getSaveDir() / "ffmpeg.log");
+    }
+
+    // The end of it, where the reason of an error is.
+    void logFfmpegError() {
+        std::string text = utils::file::readString(Utils::fromStd(ffmpegLog())).unwrapOr("");
+        constexpr size_t limit = 2000;
+        if (text.size() > limit) text.erase(0, text.size() - limit);
+        log::error("Render: ffmpeg.exe failed. The last it said: {}", text.empty() ? "nothing" : text);
+    }
+#endif
 
     // FFmpeg API only takes the options of a colorspace filter, while the setting
     // is a list of filters as ffmpeg.exe takes it.
@@ -503,7 +532,9 @@ void Renderer::start() {
 
             log::info("Executing: {}", command);
 
-            process = subprocess::Popen(command);
+            std::error_code ec;
+            std::filesystem::remove(ffmpegLog(), ec);
+            process = subprocess::Popen(command, ffmpegLog().wstring());
             #endif
         }
 
@@ -548,6 +579,7 @@ void Renderer::start() {
         else {
             #ifdef GEODE_IS_WINDOWS
             if (process.close()) {
+                logFfmpegError();
                 Loader::get()->queueInMainThread([] {
                     FLAlertLayer::create("Error", "There was an error saving the render. Wrong render Args.", "Ok")->show();
                 });
@@ -661,7 +693,7 @@ void Renderer::start() {
                 command = fmt::format("\"{}\" -i \"{}\" -vf \"fade=t=out:st={}:d={}\" {}{}-c:a copy \"{}\"", ffmpegPath, path, fadeOutStart, std::to_string(fadeOutTime), codec, bitrate, path + "_temp" + extension);
 
                 log::info("Executing (Fade Out): {}", command);
-                process = subprocess::Popen(command);
+                process = subprocess::Popen(command, ffmpegLog().wstring());
                 if (!process.close()) {
                     std::error_code ec;
                     std::filesystem::remove(videoPath, ec);
@@ -671,7 +703,7 @@ void Renderer::start() {
                         std::filesystem::rename(Utils::toPath(path + "_temp" + extension), videoPath, ec);
                         if (ec) log::warn("Failed to rename temp render file.");
                     }
-                } else log::debug("Fade Out Error xD");
+                } else logFfmpegError();
             }
 
             if (audioMode == AudioMode::Record) {
@@ -720,8 +752,9 @@ void Renderer::start() {
 
                 log::info("Executing (Audio): {}", command);
 
-                auto process = subprocess::Popen(command);
+                auto process = subprocess::Popen(command, ffmpegLog().wstring());
                 if (process.close()) {
+                    logFfmpegError();
                     Loader::get()->queueInMainThread([] {
                         FLAlertLayer::create("Error", "There was an error adding the song. Wrong Audio Args.", "Ok")->show();
                     });

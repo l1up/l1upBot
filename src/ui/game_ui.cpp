@@ -49,7 +49,7 @@ void Interface::addLabels(PlayLayer* pl) {
     lbl->setPosition(pl->getContentSize() / 2);
     lbl->setID("recording-audio-label"_spr);
     lbl->setZOrder(300);
-    lbl->setOpacity(75);
+    lbl->setOpacity(150); // all there is to see meanwhile
     lbl->setVisible(false);
     pl->addChild(lbl);
 

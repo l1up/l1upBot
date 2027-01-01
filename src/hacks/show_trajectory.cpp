@@ -1599,7 +1599,7 @@ class $modify(PlayLayer) {
 
         if (!t.trajectoryNode() || t.creatingTrajectory) return;
 
-        if (Global::get().showTrajectory) {
+        if (Global::get().showTrajectory && !Global::get().renderer.soundOnly()) {
             ShowTrajectory::updateTrajectory(this);
         }
 
@@ -1889,7 +1889,7 @@ class $modify(PlayerObject) {
             auto& g = Global::get();
             g.stepOpen = false;
 
-            if (g.showTrajectory) {
+            if (g.showTrajectory && !g.renderer.soundOnly()) {
                 auto* pl = PlayLayer::get();
                 if (pl && this == pl->m_player1) {
                     ShowTrajectory::comparePrediction(pl);

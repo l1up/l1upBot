@@ -52,12 +52,22 @@ namespace subprocess {
         PROCESS_INFORMATION m_proc_info{};
     public:
         Popen() {}
-        Popen(const std::string& command) {
+        // Runs without a window. What the program prints goes to the end of `log`.
+        Popen(const std::string& command, const std::wstring& log) {
             STARTUPINFOW start_info = {};
 
+            SECURITY_ATTRIBUTES security = {};
+            security.nLength = sizeof(security);
+            security.bInheritHandle = true;
+
+            PipeHandle output = { CreateFileW(log.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) };
+            if (output.handle == INVALID_HANDLE_VALUE)
+                output.handle = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, 0, nullptr);
+            if (output.handle == INVALID_HANDLE_VALUE) output.handle = nullptr;
+
             start_info.cb = sizeof(start_info);
-            start_info.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-            start_info.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+            start_info.hStdOutput = output.handle;
+            start_info.hStdError = output.handle;
             start_info.dwFlags |= STARTF_USESTDHANDLES;
 
             m_stdin = PipePair::create(true);
@@ -68,11 +78,12 @@ namespace subprocess {
             auto buffer = new wchar_t[size];
             MultiByteToWideChar(CP_UTF8, 0, command.c_str(), -1, buffer, size);
 
-            CreateProcessW(nullptr, buffer, nullptr, nullptr, true, 0, nullptr, nullptr, &start_info, &m_proc_info);
+            CreateProcessW(nullptr, buffer, nullptr, nullptr, true, CREATE_NO_WINDOW, nullptr, nullptr, &start_info, &m_proc_info);
 
             delete[] buffer;
 
             m_stdin.m_read.close();
+            output.close();
         }
 
         int wait() {

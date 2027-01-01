@@ -82,6 +82,9 @@ public:
     float ogScaleX = 1.f;
     float ogScaleY = 1.f;
 
+    // The attempt that only records the audio is running, nobody has to see it.
+    bool soundOnly() const { return recordingAudio && startedAudio; }
+
     void captureFrame();
     void changeRes(bool og);
 
