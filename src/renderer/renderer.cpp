@@ -190,6 +190,24 @@ namespace {
         return value >= min && value <= max;
     }
 
+    // FFmpeg API only takes the options of a colorspace filter, while the setting
+    // is a list of filters as ffmpeg.exe takes it.
+    std::string colorspaceOptions(std::string const& filters) {
+        constexpr std::string_view filter = "colorspace=";
+
+        for (auto const& part : geode::utils::string::split(filters, ",")) {
+            std::string text = geode::utils::string::trim(part);
+            if (text.starts_with(filter)) return text.substr(filter.size());
+
+            // Options on their own.
+            std::string_view name = std::string_view(text).substr(0, text.find('='));
+            for (auto option : { "all", "space", "range", "primaries", "trc", "format", "fast", "dither", "wpadapt",
+                                 "iall", "ispace", "irange", "iprimaries", "itrc" })
+                if (name == option) return text;
+        }
+        return "";
+    }
+
     // Where the level's song is, empty if it isn't anywhere.
     std::filesystem::path findSong(GJGameLevel* level) {
         std::string name = level->getAudioFileName();
@@ -397,7 +415,7 @@ void Renderer::start() {
     settings.m_height = height;
     settings.m_fps = fps;
     settings.m_outputFile = Utils::toPath(path);
-    settings.m_colorspaceFilters = videoArgs;
+    settings.m_colorspaceFilters = colorspaceOptions(videoArgs);
 
     if (!Mod::get()->setSavedValue("first_render_", true)) {
         FLAlertLayer::create(
@@ -457,6 +475,12 @@ void Renderer::start() {
 
         if (usingApi) {
             auto res = ffmpeg.init(settings);
+            if (res.isErr() && !settings.m_colorspaceFilters.empty()) {
+                log::warn("FFmpeg API failed with the video args \"{}\" ({}), trying without", settings.m_colorspaceFilters, res.unwrapErr());
+                ffmpeg::RenderSettings plain = settings;
+                plain.m_colorspaceFilters.clear();
+                res = ffmpeg.init(plain);
+            }
             if (res.isErr()) {
                 return fail(fmt::format("FFmpeg API failed to initialize: {}", res.unwrapErr()));
             }

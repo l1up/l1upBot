@@ -63,6 +63,14 @@ public:
     // Greys a geode::TextInput out (or back in) and drops the keyboard from it.
     static void setInputActive(geode::TextInput* input, bool active);
 
+    // Windows version of a Linux path ("/home/me/file"). Under Wine, mods like
+    // Sobriety pick files with the system's own selector, which returns those.
+    // Any other path stays as it is.
+    static std::filesystem::path fromLinuxPath(std::filesystem::path path);
+
+    // Saves the path settings that are Linux paths as Windows ones.
+    static void fixPathSettings();
+
     // Value of a path setting of this mod as a std::filesystem::path.
     static std::filesystem::path getPathSetting(const char* key);
 

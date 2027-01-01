@@ -152,7 +152,7 @@ void LoadMacroLayer::onImportMacro(CCObject*) {
 
 	async::spawn(file::pick(file::PickMode::OpenFile, { dirs::getGameDir(), { textFilter } }), [this, self = Ref(this)](file::PickResult res) {
 		if (res.isOk() && res.unwrap().has_value()) {
-			std::filesystem::path path = Utils::toStd(res.unwrap().value());
+			std::filesystem::path path = Utils::fromLinuxPath(Utils::toStd(res.unwrap().value()));
 
 			auto& g = Global::get();
 			Macro tempMacro;

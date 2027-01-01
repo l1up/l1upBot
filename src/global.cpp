@@ -595,6 +595,8 @@ $execute{
 
   }
 
+  Utils::fixPathSettings();
+
   // These moved from the bot's menu to More Settings: carry old choices over once.
   if (!g.mod->hasSavedValue("settings_moved_8")) {
     for (auto key : { "macro_lock_delta", "macro_real_time", "macro_auto_safe_mode", "macro_always_practice_fixes",

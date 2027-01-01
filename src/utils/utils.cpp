@@ -106,7 +106,46 @@ void Utils::setInputActive(geode::TextInput* input, bool active) {
 }
 
 std::filesystem::path Utils::getPathSetting(const char* key) {
-    return Utils::toStd(Mod::get()->getSettingValue<compat::Path>(key));
+    return Utils::fromLinuxPath(Utils::toStd(Mod::get()->getSettingValue<compat::Path>(key)));
+}
+
+// Wine opens "/home/me/file", but Geode turns the slashes around when it loads a
+// setting, and "\\home\\me\\file" is a path on the game's own drive.
+std::filesystem::path Utils::fromLinuxPath(std::filesystem::path path) {
+#ifdef GEODE_IS_WINDOWS
+    std::wstring text = path.wstring();
+    auto slash = [](wchar_t c) { return c == L'/' || c == L'\\'; };
+    if (text.size() < 2 || !slash(text[0]) || slash(text[1])) return path;
+
+    // Only Wine has it.
+    using ToDos = wchar_t* (__cdecl*)(char const*);
+    static auto toDos = reinterpret_cast<ToDos>(reinterpret_cast<void*>(
+        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "wine_get_dos_file_name")));
+    if (!toDos) return path;
+
+    std::replace(text.begin(), text.end(), L'\\', L'/');
+    if (wchar_t* dos = toDos(narrow(text).c_str())) {
+        path = dos;
+        HeapFree(GetProcessHeap(), 0, dos);
+    }
+#endif
+    return path;
+}
+
+void Utils::fixPathSettings() {
+#ifdef GEODE_IS_WINDOWS
+    for (auto key : { "ffmpeg_path", "macros_folder", "autosaves_folder", "render_folder" }) {
+        std::filesystem::path saved = Utils::toStd(Mod::get()->getSettingValue<compat::Path>(key));
+        std::filesystem::path fixed = fromLinuxPath(saved);
+
+        // Geode goes back to the default if the file isn't there (right now).
+        std::error_code ec;
+        if (fixed == saved || !std::filesystem::exists(fixed, ec)) continue;
+
+        log::info("Setting {}: {} is {}", key, toUtf8(saved), toUtf8(fixed));
+        Mod::get()->setSettingValue<compat::Path>(key, Utils::fromStd(fixed));
+    }
+#endif
 }
 
 std::wstring Utils::widen(const char* str) {
