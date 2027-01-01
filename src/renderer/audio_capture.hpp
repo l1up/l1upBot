@@ -4,11 +4,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 // Records what the game plays, straight from FMOD's mixer. No file is involved, so
@@ -17,6 +20,12 @@ class AudioCapture {
 public:
 
     static constexpr int sampleRate = 44100;
+
+    ~AudioCapture() {
+        // The game is closing, FMOD may be gone already.
+        m_pacing = false;
+        if (m_pacer.joinable()) m_pacer.detach();
+    }
 
     bool start(FMOD::System* system) {
         stop();
@@ -59,6 +68,10 @@ public:
 
     // What was recorded stays until it's taken.
     void stop() {
+        m_pacing = false;
+        m_paceSignal.notify_all();
+        if (m_pacer.joinable()) m_pacer.join();
+
         if (m_master && m_dsp) m_master->removeDSP(m_dsp);
         if (m_dsp) m_dsp->release();
         m_dsp = nullptr;
@@ -77,6 +90,43 @@ public:
         std::lock_guard guard(m_lock);
         m_blocks.clear();
         m_peak = 0;
+        m_moments = 0;
+        m_allowed = -1;
+    }
+
+    // How much is recorded.
+    double seconds() const { return static_cast<double>(m_moments) / m_rate; }
+
+    // Lets the recording get this long. All sound waits there until it's allowed
+    // more, so it can't run away from a level that lags. Paused, FMOD mixes nothing
+    // and goes on later right where it was: the recording has no gap.
+    void pace(double seconds) {
+        if (!m_master) return;
+
+        m_allowed = static_cast<int64_t>(seconds * m_rate);
+        m_paceSignal.notify_all();
+        if (m_pacer.joinable()) return;
+
+        m_pacing = true;
+        m_pacer = std::thread([this, master = m_master] {
+            geode::utils::thread::setName("l1upBot Audio Pace");
+            bool paused = false;
+            std::mutex mutex;
+            std::unique_lock guard(mutex);
+
+            // Its own thread, because the game's is the one that's late.
+            while (m_pacing) {
+                int64_t allowed = m_allowed;
+                bool wait = allowed >= 0 && m_moments >= allowed;
+                if (wait != paused) {
+                    master->setPaused(wait);
+                    paused = wait;
+                }
+                m_paceSignal.wait_for(guard, std::chrono::milliseconds(1));
+            }
+
+            if (paused) master->setPaused(false);
+        });
     }
 
     // The recording as stereo at 44100 Hz, cut or filled up to `seconds`. Empty if
@@ -189,6 +239,7 @@ private:
         std::lock_guard guard(self->m_lock);
         if (peak > self->m_peak) self->m_peak = peak;
         self->m_blocks.push_back(std::move(block));
+        self->m_moments += length;
         return FMOD_OK;
     }
 
@@ -202,4 +253,10 @@ private:
     std::string m_problem;
     std::atomic<int> m_calls = 0;
     std::atomic<int> m_peak = 0;
+
+    std::thread m_pacer;
+    std::condition_variable m_paceSignal;
+    std::atomic<bool> m_pacing = false;
+    std::atomic<int64_t> m_moments = 0;   // recorded
+    std::atomic<int64_t> m_allowed = -1;  // -1: no limit
 };

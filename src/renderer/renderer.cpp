@@ -131,7 +131,8 @@ class $modify(GJBaseGameLayer) {
         }
 
         if (g.renderer.recordingAudio) {
-            g.renderer.alignAudio(pl);
+            g.renderer.alignAudio(pl, dt);
+            if (!g.renderer.recordingAudio) return;
 
             if (dead && !g.renderer.dontRecordAudio && g.renderer.macroFinished())
                 return g.renderer.stopAudio("the player died");
@@ -162,6 +163,12 @@ class $modify(CCScheduler) {
 
     void update(float dt) {
         Renderer& r = Global::get().renderer;
+        if (r.soundOnly()) {
+            // Small steps, so each sound lands where it happens, however long the
+            // game takes for one.
+            if (!r.soundBehind()) CCScheduler::update(std::min(dt, 1.f / 30.f));
+            return;
+        }
         if (!r.recording) return CCScheduler::update(dt);
 
         r.changeRes(false);
@@ -404,6 +411,7 @@ void Renderer::start() {
     saving = true;
     levelFinished = false;
     startedAudio = false;
+    filmed = 0;
     timeAfter = 0.f;
     finishFrame = 0;
     pauseAttempts = 0;
@@ -558,6 +566,7 @@ void Renderer::start() {
             }
             frameSignal.notify_all();
             frames++;
+            filmed++;
 
             if (usingApi) {
                 auto res = ffmpeg.writeFrame(frame);
@@ -1086,6 +1095,9 @@ void Renderer::startAudio(PlayLayer* pl) {
 
         audioBegun = false;
         audioClock = 0.0;
+        audioTime = 0.0;
+        soundCalls = 0;
+        soundSince = clockMoved = std::chrono::steady_clock::now();
         timeAfter = 0.f;
         if (!capture.start(fmod->m_system))
             log::error("Couldn't start recording the game's audio: {}", capture.problem());
@@ -1101,17 +1113,44 @@ void Renderer::startAudio(PlayLayer* pl) {
 
 // Drops the sound from before the attempt's clock runs (all of it, when the level
 // restarts). Recorded deaths restart it too, but those belong to the video.
-void Renderer::alignAudio(PlayLayer* pl) {
+void Renderer::alignAudio(PlayLayer* pl, float dt) {
     auto& g = Global::get();
     double now = pl->m_gameState.m_levelTime;
     bool restarted = now < audioClock && g.deathOffset == 0 && g.currentDeath == 0;
+    double passed = now >= audioClock ? now - audioClock : now;
     audioClock = now;
 
-    if (audioBegun && !restarted) return;
+    // Nothing else would ever end it then.
+    auto real = std::chrono::steady_clock::now();
+    if (passed > 0.0) clockMoved = real;
+    else if (pl->m_hasCompletedLevel && real - clockMoved > std::chrono::seconds(3))
+        return stopAudio("the level is over and its clock stopped");
 
-    capture.clear();
-    audioBegun = now > 0.0;
-    audioSince = std::chrono::steady_clock::now();
+    if (audioBegun && !restarted) {
+        // The video goes on while the player is dead, the level's clock doesn't.
+        audioTime += pl->m_player1->m_isDead ? std::max(passed, static_cast<double>(dt)) : passed;
+    }
+    else {
+        capture.clear();
+        audioBegun = now > 0.0;
+        audioTime = now;
+        audioSince = real;
+        if (!audioBegun) return;
+    }
+
+    // A bit ahead of the level, that much is normal between two frames.
+    capture.pace(audioTime + 0.025);
+}
+
+bool Renderer::soundBehind() {
+    auto now = std::chrono::steady_clock::now();
+    if (int calls = capture.calls(); calls != soundCalls) {
+        soundCalls = calls;
+        soundSince = now;
+    }
+
+    // Without any sound coming there's nothing to wait for.
+    return audioBegun && audioTime - capture.seconds() > 0.09 && now - soundSince < std::chrono::milliseconds(500);
 }
 
 // A frame or two off is still the same death.
@@ -1125,9 +1164,9 @@ void Renderer::stopAudio(char const* why) {
     capture.stop();
     audioEnd = why;
 
-    // The sound is recorded as it plays, so these two should be the same.
+    // Real time is longer when the level lags, the other three should be the same.
     double real = startedAudio && audioBegun ? std::chrono::duration<double>(std::chrono::steady_clock::now() - audioSince).count() : 0.0;
-    log::info("Render: audio attempt over, {}. The level ran for {:.2f}s in {:.2f}s", why, audioClock, real);
+    log::info("Render: audio attempt over, {}. The level ran for {:.2f}s in {:.2f}s, {:.2f}s of sound, the video has {:.2f}s", why, audioTime, real, capture.seconds(), videoSeconds());
 
     // Not changed yet if it never got to start.
     if (startedAudio) {
@@ -1155,6 +1194,18 @@ void Renderer::handleAudioRecording(PlayLayer* pl, int frame) {
 
     // The attempt has to run before it can be over.
     if (!audioBegun) return;
+
+    double total = videoSeconds();
+    if (CCNode* lbl = pl->getChildByID("recording-audio-label"_spr); lbl && total > 0.0) {
+        int percent = std::clamp(static_cast<int>(audioTime / total * 100.0), 0, 100);
+        static_cast<CCLabelBMFont*>(lbl)->setString(fmt::format("Recording Audio {}%", percent).c_str());
+    }
+
+    // There's nothing to put more sound on, whatever the level still does.
+    if (total > 0.0 && audioTime >= total + 0.1) {
+        g.renderer.stopAudio("the video ends here");
+        return;
+    }
 
     if (finishFrame != 0 && frame + g.deathOffset >= finishFrame) {
         g.renderer.stopAudio("the video ends here");

@@ -59,7 +59,12 @@ public:
     // level's clock, like the video.
     AudioCapture capture;
     bool audioBegun = false;
-    double audioClock = 0.0;
+    double audioClock = 0.0;                                    // the level's, in this attempt
+    double audioTime = 0.0;                                     // of the video, over all its attempts
+    std::atomic<int> filmed = 0;                                // frames in the video
+    int soundCalls = 0;                                         // to notice when no sound comes
+    std::chrono::steady_clock::time_point soundSince = {};
+    std::chrono::steady_clock::time_point clockMoved = {};      // the level's
     std::chrono::steady_clock::time_point audioSince = {};      // when its clock began
     char const* audioEnd = "";                                  // why that attempt ended
     int restartTries = 0;                                       // of the end screen
@@ -96,7 +101,9 @@ public:
     void handleDeadRecording(PlayLayer* pl, int frame, float dt);
     void stopAudio(char const* why = "it was stopped by hand");
     bool deathRecorded(); // the macro has a death right here
-    void alignAudio(PlayLayer* pl);
+    void alignAudio(PlayLayer* pl, float dt);
+    bool soundBehind(); // the level has to wait for the sound
+    double videoSeconds() const { return static_cast<double>(filmed) / std::max(1, static_cast<int>(fps)); }
 
     void handleRecording(PlayLayer* pl, int frame);
     void handleAudioRecording(PlayLayer* pl, int frame);
