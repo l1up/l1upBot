@@ -1,3 +1,5 @@
+(this mod is vibecoded)
+
 ## Cool features:
 - Perfect Startpos Switcher compatibility (doesnt break frame alignments)
 - Death recorder mode (include deaths in your macros)
@@ -5,12 +7,9 @@
     - vanilla (100% accurate and the default mode)
     - input fixes
     - frame fixes
-- Continue button (to continue recording your macros faster)
-- Renderer
-- Improved Show Trajectory
-
-
-Vibecoded 😿🪦
+- High speed Renderer
+- Show trajectory
+- Small macro file sizes
 
 ## Building
 
