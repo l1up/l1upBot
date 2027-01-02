@@ -134,7 +134,7 @@ void RecordLayer::onClose(CCObject*) {
     if (cursorWasHidden && pl)
         PlatformToolbox::hideCursor();
 
-    Global::get().layer = nullptr;
+    forget();
 
     // Closing with a text input still focused must not leave it holding the keyboard.
     Global::releaseInputFocus(false);
@@ -497,7 +497,7 @@ bool RecordLayer::setup() {
     stop->setScale(0.74f);
     start->setScale(0.74f);
     renderToggle = CCMenuItemToggler::create(start, stop, this, menu_selector(RecordLayer::toggleRender));
-    renderToggle->toggle(g.renderer.recording || g.renderer.recordingAudio);
+    renderToggle->toggle(g.renderer.running());
     renderToggle->setPosition({ -65.5f, -100 });
     menu->addChild(renderToggle);
 

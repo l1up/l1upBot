@@ -74,7 +74,13 @@ protected:
 
 	~RecordLayer() override {
 		cocos2d::CCTouchDispatcher::get()->unregisterForcePrio(this);
-	    Global::get().layer = nullptr;
+		forget();
+	}
+
+	// A menu that was replaced goes away later than the new one comes.
+	void forget() {
+		auto& g = Global::get();
+		if (g.layer == static_cast<geode::Popup*>(this)) g.layer = nullptr;
 	}
 
 public:

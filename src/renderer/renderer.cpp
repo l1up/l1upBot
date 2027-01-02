@@ -451,7 +451,11 @@ void Renderer::ask(char const* title, std::string const& text, char const* no, c
             confirmed();
             Global::syncInputMods();
             Interface::updateLabels();
-            if (auto* menu = static_cast<RecordLayer*>(g.layer); menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.running());
+
+            // The menu on screen, whatever happened while the question was open.
+            auto* scene = CCDirector::sharedDirector()->getRunningScene();
+            auto* menu = scene ? scene->getChildByType<RecordLayer>(-1) : nullptr;
+            if (menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.running());
         }
 
         // Back to where it was, except after stopping.
