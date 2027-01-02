@@ -166,7 +166,10 @@ public:
     void handleRecording(PlayLayer* pl, int frame);
     void handleAudioRecording(PlayLayer* pl, int frame);
     
+    // Starts a render, or asks whether to stop the one that runs. True if it started.
     static bool toggle();
+    static void askToStop();
+    bool running() const { return recording || recordingAudio; }
     static void levelClosed(); // ends a render that is still going
     static bool shouldUseAPI();
     bool tryPause();

@@ -101,7 +101,7 @@ static void onKeybind(std::string_view id, bool down) {
     if (Renderer::toggle() && g.renderer.recording)
       Notification::create("Started Rendering", NotificationIcon::Info)->show();
 
-    if (menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.recording);
+    if (menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.running());
   }
 }
 

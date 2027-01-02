@@ -271,11 +271,10 @@ void RecordLayer::togglePlaying(CCObject*) {
 }
 
 void RecordLayer::toggleRender(CCObject* btn) {
-    if (!Renderer::toggle())
-        static_cast<CCMenuItemToggler*>(btn)->toggle(true);
+    Renderer::toggle();
 
-    if (Global::get().renderer.recordingAudio)
-        static_cast<CCMenuItemToggler*>(btn)->toggle(false);
+    // It changes once more after this.
+    static_cast<CCMenuItemToggler*>(btn)->toggle(!Global::get().renderer.running());
 }
 
 void RecordLayer::onEditMacro(CCObject*) {

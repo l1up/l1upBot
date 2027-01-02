@@ -431,6 +431,43 @@ void Renderer::levelClosed() {
     });
 }
 
+void Renderer::askToStop() {
+    static bool asking = false;
+    if (asking) return;
+    asking = true;
+
+    // The level waits for the answer.
+    PlayLayer* pl = PlayLayer::get();
+    bool paused = pl && !pl->m_isPaused && Global::get().renderer.recording && !pl->m_hasCompletedLevel;
+    if (paused) pl->pauseGame(false);
+
+    bool empty = Global::get().renderer.recording && Global::get().renderer.shot == 0;
+    geode::createQuickPopup(
+        "Stop Render",
+        empty ? "<cr>Cancel</c> the render? Nothing has been filmed yet." : "<cr>Stop</c> the render? The video will <cy>end here</c>.",
+        "Keep going", empty ? "Cancel it" : "Stop",
+        [paused](auto, bool stop) {
+            asking = false;
+            auto& g = Global::get();
+            auto& r = g.renderer;
+
+            if (!stop) {
+                PauseLayer* layer = paused ? Global::getPauseLayer() : nullptr;
+                if (layer && r.recording) layer->onResume(nullptr);
+                return;
+            }
+
+            // It may have ended by itself meanwhile.
+            if (r.recordingAudio) r.stopAudio();
+            else if (r.recording) r.stop(Global::getCurrentFrame());
+
+            Global::syncInputMods();
+            Interface::updateLabels();
+            if (auto* menu = static_cast<RecordLayer*>(g.layer); menu && menu->renderToggle) menu->renderToggle->toggle(r.running());
+        }
+    );
+}
+
 bool Renderer::toggle() {
     auto& g = Global::get();
     // Click Between Frames and similar mods are switched off by
@@ -439,8 +476,9 @@ bool Renderer::toggle() {
     std::filesystem::path ffmpegPath = Utils::getPathSetting("ffmpeg_path");
     bool foundExe = isFfmpegExe(ffmpegPath);
 
-    if (g.renderer.recording || g.renderer.recordingAudio) {
-        g.renderer.recordingAudio ? g.renderer.stopAudio() : g.renderer.stop(Global::getCurrentFrame());
+    if (g.renderer.running()) {
+        askToStop();
+        return false;
     }
     else {
         // The thread of the last one still uses these options.
@@ -692,7 +730,8 @@ void Renderer::start() {
 
         if (!codec.empty()) codec = "-c:v " + codec + " ";
         if (!bitrate.empty()) bitrate = "-b:v " + bitrate + " ";
-        if (extraArgs.empty()) extraArgs = "-pix_fmt yuv420p";
+        // Without it the video gets a format that's slower to make and that many players don't show.
+        if (extraArgs.find("-pix_fmt") == std::string::npos) extraArgs = extraArgs.empty() ? "-pix_fmt yuv420p" : extraArgs + " -pix_fmt yuv420p";
         if (videoArgs.empty()) videoArgs = defaultVideoArgs;
 
         float fadeInTime = geode::utils::numFromString<float>(Mod::get()->getSavedValue<std::string>("render_fade_in_time")).unwrapOr(0.f);
@@ -832,6 +871,24 @@ void Renderer::start() {
                 return ffmpegFailed();
             }
             #endif
+        }
+
+        if (frames == 0) {
+            if (usingApi) ffmpeg.stop();
+            #ifdef GEODE_IS_WINDOWS
+            else {
+                connection.close();
+                onLinux ? linuxFfmpeg.wait(std::chrono::seconds(10)) : process.close();
+            }
+            #endif
+
+            std::error_code ec;
+            std::filesystem::remove(Utils::toPath(path), ec);
+            log::info("Render: cancelled before the first frame");
+            Loader::get()->queueInMainThread([] {
+                Notification::create("Render Cancelled", NotificationIcon::Info)->show();
+            });
+            return;
         }
 
         if (usingApi) {
@@ -1069,6 +1126,9 @@ void Renderer::stop(int frame) {
         audioEnd = "the video ends here";
     }
     capture.giveBack();
+
+    // Nothing was filmed, so there's nothing to add sound to.
+    if (recording && shot == 0) audioMode = AudioMode::Off;
 
     renderedFrames.clear();
     finishFrame = Global::getCurrentFrame() + Global::get().deathOffset;
