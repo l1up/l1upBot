@@ -160,6 +160,21 @@
 			"type": "bool",
 			"default": true
 		},
+		"floating_button": {
+			"name": "Floating Button",
+			"description": "Shows a button that opens the menu from anywhere. Drag it to where you want it.",
+			"type": "bool",
+			"default": {
+				"win": false,
+				"android": true
+			}
+		},
+		"floating_button_hide_playing": {
+			"name": "Hide Floating Button While Playing",
+			"description": "Hides the floating button inside a level, except when it's paused.",
+			"type": "bool",
+			"default": true
+		},
 		"menu_pause_on_open": {
 			"name": "Pause on Open",
 			"description": "Pauses the game when the menu is opened.",

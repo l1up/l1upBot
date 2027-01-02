@@ -11,6 +11,7 @@
 * Fixed render presets forgetting the file extension
 
 ## Everything else
+* Added a floating button that opens the menu from anywhere (on by default on Android). You can drag it around, and turn it off in the settings
 * The bot's menus and the trajectory are lighter on your game
 * Fixed the seed not being saved in macros
 * Fixed the speed showing 1 when no macro was loaded
@@ -31,7 +32,7 @@
 * Added editor macro play
 
 # 2.3.0
-* Show Trajectory:
+## Show Trajectory:
 * now follows pads, orbs (hold line only) and game-mode portals
 * Player 1 / Player 2 can be turned on or off separately, and so can pads, orbs and portals
 * much cheaper to draw, and it no longer draws once you have died
