@@ -301,6 +301,45 @@ namespace {
         log::error("Render: ffmpeg.exe failed. The last it said: {}", text.empty() ? "nothing" : text);
     }
 
+    // The line of what ffmpeg.exe printed that says why it failed.
+    std::string ffmpegReason() {
+        std::string text = utils::file::readString(Utils::fromStd(ffmpegLog())).unwrapOr("");
+        for (auto& line : geode::utils::string::split(text, "\n")) {
+            bool reason = false;
+            for (auto word : { "Unable", "Unknown", "Unrecognized", "Error", "error", "Cannot", "Could not", "Invalid", "required", "not found", "not support", "No such", "No capable" })
+                reason = reason || line.find(word) != std::string::npos;
+            if (!reason || line.find("configuration:") != std::string::npos) continue;
+
+            // Without "[h264_nvenc @ 0000000000000000] ".
+            while (line.starts_with('[') && line.find("] ") != std::string::npos) line.erase(0, line.find("] ") + 2);
+            line = geode::utils::string::trim(line);
+            if (line.size() > 200) line.resize(200);
+            return line;
+        }
+        return "";
+    }
+
+    // The names of the presets are x264's, graphics cards have others and refuse them.
+    std::string argsFor(std::string const& codec, std::string args) {
+        bool nvidia = codec.find("nvenc") != std::string::npos, amd = codec.find("_amf") != std::string::npos;
+        constexpr std::string_view option = "-preset ";
+        size_t at = args.find(option);
+        if ((!nvidia && !amd) || at == std::string::npos) return args;
+
+        size_t from = at + option.size(), end = std::min(args.find(' ', from), args.size());
+        std::string name = args.substr(from, end - from);
+
+        bool known = nvidia && (name == "fast" || name == "medium" || name == "slow"); // NVIDIA has these too
+        if (known) return args;
+        for (auto x264 : { "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo" }) {
+            if (name != x264) continue;
+            log::info("Render: {} has no preset \"{}\", using its usual one", codec, name);
+            args.erase(at, std::min(end + 1, args.size()) - at);
+            break;
+        }
+        return args;
+    }
+
     // Runs ffmpeg.exe to its end. Under Wine it sometimes doesn't start, without a
     // word, and works the next time.
     bool runFfmpeg(std::string const& command) {
@@ -633,6 +672,17 @@ void Renderer::start() {
             });
         };
 
+        #ifdef GEODE_IS_WINDOWS
+        if (!usingApi) extraArgs = argsFor(codec, extraArgs);
+
+        auto ffmpegFailed = [&fail] {
+            logFfmpegError();
+            std::string reason = ffmpegReason();
+            fail("ffmpeg.exe <cr>couldn't make the video</c>. Check the codec and the args."
+                + (reason.empty() ? "" : "\nIt said: <cy>" + reason + "</c>"));
+        };
+        #endif
+
         if (!codec.empty()) codec = "-c:v " + codec + " ";
         if (!bitrate.empty()) bitrate = "-b:v " + bitrate + " ";
         if (extraArgs.empty()) extraArgs = "-pix_fmt yuv420p";
@@ -743,10 +793,12 @@ void Renderer::start() {
                 }
             }
             #ifdef GEODE_IS_WINDOWS
-            else if (connection.open())
-                connection.write(converted.data(), converted.size());
-            else
-                process.m_stdin.write(converted.data(), converted.size());
+            else if (!(connection.open() ? connection.write(converted.data(), converted.size()) : process.m_stdin.write(converted.data(), converted.size()))) {
+                // It's gone, the rest of the level would be for nothing.
+                connection.close();
+                process.close();
+                return ffmpegFailed();
+            }
             #endif
         }
 
@@ -756,13 +808,7 @@ void Renderer::start() {
         else {
             #ifdef GEODE_IS_WINDOWS
             connection.close();
-            if (process.close()) {
-                logFfmpegError();
-                Loader::get()->queueInMainThread([] {
-                    FLAlertLayer::create("Error", "There was an error saving the render. Wrong render Args.", "Ok")->show();
-                });
-                return;
-            }
+            if (process.close()) return ffmpegFailed();
             #endif
         }
 

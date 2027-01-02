@@ -39,15 +39,17 @@ namespace subprocess {
             return { { read }, { write } };
         }
 
-        void write(const void* const data, size_t size) {
+        // False once the program doesn't take any more, because it ended.
+        bool write(const void* const data, size_t size) {
             // In pieces, Wine is a good deal slower with a whole frame at once.
             auto* from = static_cast<const char*>(data);
             while (size > 0) {
                 DWORD written = 0;
-                if (!WriteFile(m_write.handle, from, static_cast<DWORD>(size < 65536 ? size : 65536), &written, nullptr) || written == 0) return;
+                if (!WriteFile(m_write.handle, from, static_cast<DWORD>(size < 65536 ? size : 65536), &written, nullptr) || written == 0) return false;
                 from += written;
                 size -= written;
             }
+            return true;
         }
 
         void close() {
@@ -186,14 +188,15 @@ namespace subprocess {
             return true;
         }
 
-        void write(const void* data, size_t size) {
+        bool write(const void* data, size_t size) {
             auto* from = static_cast<const char*>(data);
             while (size > 0) {
                 int sent = send(m_socket, from, static_cast<int>(size < 262144 ? size : 262144), 0);
-                if (sent <= 0) return;
+                if (sent <= 0) return false;
                 from += sent;
                 size -= static_cast<size_t>(sent);
             }
+            return true;
         }
 
         void close() {
