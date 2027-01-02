@@ -641,6 +641,25 @@ void RecordLayer::onUpdate(CCObject*) {
     UpdateChecker::openLatestRelease();
 }
 
+// Golden letters, with a light that runs over them from left to right.
+static void shine(CCLabelBMFont* label) {
+    constexpr float step = 0.05f, round = 2.2f;
+    float delay = 0.f;
+
+    for (auto* node : CCArrayExt<CCNode*>(label->getChildren())) {
+        auto* letter = typeinfo_cast<CCSprite*>(node);
+        if (!letter) continue;
+
+        letter->setColor({ 255, 190, 30 });
+        letter->runAction(CCRepeatForever::create(CCSequence::create(
+            CCDelayTime::create(delay),
+            CCTintTo::create(0.12f, 255, 255, 255),
+            CCTintTo::create(0.3f, 255, 190, 30),
+            CCDelayTime::create(std::max(0.f, round - delay - 0.42f)), nullptr)));
+        delay += step;
+    }
+}
+
 // Next to the version: a link when GitHub has a newer release, or a note when this
 // build is newer than the latest one.
 void RecordLayer::updateVersionStatus() {
@@ -655,22 +674,28 @@ void RecordLayer::updateVersionStatus() {
     bool outdated = status == UpdateChecker::Status::Outdated;
     if (!outdated && status != UpdateChecker::Status::Developer) return;
 
-    CCLabelBMFont* lbl = CCLabelBMFont::create(outdated ? "Update available!" : "Developer build", "chatFont.fnt");
-    lbl->setScale(versionLabel->getScale());
-    lbl->setSkewX(versionLabel->getSkewX());
+    CCLabelBMFont* lbl = CCLabelBMFont::create(outdated ? "Update available!" : "Developer build", outdated ? "bigFont.fnt" : "chatFont.fnt");
+    if (outdated) lbl->limitLabelWidth(130.f, 0.5f, 0.1f);
+    else {
+        lbl->setScale(versionLabel->getScale());
+        lbl->setSkewX(versionLabel->getSkewX());
+    }
 
     float width = lbl->getScaledContentSize().width;
     float x = versionLabel->getPositionX() + versionLabel->getScaledContentSize().width + 6.f + width / 2.f;
 
     if (outdated) {
-        lbl->setColor({ 80, 165, 255 });
+        shine(lbl);
 
-        // The text is tiny; the area around it can be pressed too.
+        // The area around the text can be pressed too.
         CCNode* area = CCNode::create();
-        area->setContentSize({ width + 8.f, 16.f });
+        area->setContentSize({ width + 8.f, 20.f });
         area->setAnchorPoint({ 0.5f, 0.5f });
         lbl->setPosition(area->getContentSize() / 2.f);
         area->addChild(lbl);
+        area->runAction(CCRepeatForever::create(CCSequence::create(
+            CCEaseSineInOut::create(CCScaleTo::create(0.6f, 1.07f)),
+            CCEaseSineInOut::create(CCScaleTo::create(0.6f, 1.f)), nullptr)));
 
         CCMenuItemSpriteExtra* btn = CCMenuItemSpriteExtra::create(area, this, menu_selector(RecordLayer::onUpdate));
         btn->setID("update-button"_spr);
@@ -682,7 +707,7 @@ void RecordLayer::updateVersionStatus() {
         versionStatus = lbl;
     }
 
-    versionStatus->setPosition({ x, versionLabel->getPositionY() });
+    versionStatus->setPosition({ x, versionLabel->getPositionY() + (outdated ? 2.f : 0.f) }); // off the outline
     menu->addChild(versionStatus);
 }
 

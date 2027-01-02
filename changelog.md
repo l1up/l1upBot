@@ -1,5 +1,6 @@
 # 3.0.1
 * New look for the bot's menus
+* The "Update available!" text is bigger and shiny, so you can't miss it
 * Updated about.md and README.md because they were unc
 
 # 3.0.0
