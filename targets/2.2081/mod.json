@@ -148,11 +148,11 @@
 			"type": "bool",
 			"default": true
 		},
-		"render_combine_steps": {
+		"render_group_steps": {
 			"name": "Combine Steps on Render",
-			"description": "Renders faster by running all physics steps of a video frame in one update, like the game does at 60 FPS. Turn it off if a macro goes out of sync only while rendering.",
+			"description": "Renders heavy levels faster by running all physics steps of a video frame in one update. Some macros go out of sync with it.",
 			"type": "bool",
-			"default": true
+			"default": false
 		},
 		"menu_show_button": {
 			"name": "Button on Pause Menu",

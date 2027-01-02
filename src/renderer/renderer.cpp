@@ -5,6 +5,7 @@
 #include "../hacks/frame_stepper.hpp"
 #ifdef GEODE_IS_WINDOWS
 #include "pixels.hpp"
+#include "../utils/workers.hpp"
 #endif
 
 #include <set>
@@ -431,44 +432,35 @@ void Renderer::levelClosed() {
     });
 }
 
-void Renderer::askToStop() {
+// The level waits for the answer.
+void Renderer::ask(char const* title, std::string const& text, char const* no, char const* yes, void (*confirmed)()) {
     static bool asking = false;
     if (asking) return;
     asking = true;
 
-    // The level waits for the answer.
     PlayLayer* pl = PlayLayer::get();
-    bool paused = pl && !pl->m_isPaused && Global::get().renderer.recording && !pl->m_hasCompletedLevel;
+    bool paused = pl && !pl->m_isPaused && !Global::get().renderer.recordingAudio && !pl->m_hasCompletedLevel;
     if (paused) pl->pauseGame(false);
 
-    bool empty = Global::get().renderer.recording && Global::get().renderer.shot == 0;
-    geode::createQuickPopup(
-        "Stop Render",
-        empty ? "<cr>Cancel</c> the render? Nothing has been filmed yet." : "<cr>Stop</c> the render? The video will <cy>end here</c>.",
-        "Keep going", empty ? "Cancel it" : "Stop",
-        [paused](auto, bool stop) {
-            asking = false;
-            auto& g = Global::get();
-            auto& r = g.renderer;
+    geode::createQuickPopup(title, text, no, yes, [paused, confirmed](auto, bool sure) {
+        asking = false;
+        auto& g = Global::get();
+        if (!PlayLayer::get()) return;
 
-            if (!stop) {
-                PauseLayer* layer = paused ? Global::getPauseLayer() : nullptr;
-                if (layer && r.recording) layer->onResume(nullptr);
-                return;
-            }
-
-            // It may have ended by itself meanwhile.
-            if (r.recordingAudio) r.stopAudio();
-            else if (r.recording) r.stop(Global::getCurrentFrame());
-
+        if (sure) {
+            confirmed();
             Global::syncInputMods();
             Interface::updateLabels();
-            if (auto* menu = static_cast<RecordLayer*>(g.layer); menu && menu->renderToggle) menu->renderToggle->toggle(r.running());
+            if (auto* menu = static_cast<RecordLayer*>(g.layer); menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.running());
         }
-    );
+
+        // Back to where it was, except after stopping.
+        PauseLayer* layer = paused ? Global::getPauseLayer() : nullptr;
+        if (layer && (!sure || g.renderer.recording)) layer->onResume(nullptr);
+    });
 }
 
-bool Renderer::toggle() {
+void Renderer::toggle() {
     auto& g = Global::get();
     // Click Between Frames and similar mods are switched off by
     // Global::syncInputMods for as long as the renderer runs.
@@ -477,14 +469,21 @@ bool Renderer::toggle() {
     bool foundExe = isFfmpegExe(ffmpegPath);
 
     if (g.renderer.running()) {
-        askToStop();
-        return false;
+        bool empty = g.renderer.recording && g.renderer.shot == 0;
+        return ask("Stop Render",
+            empty ? "<cr>Cancel</c> the render? Nothing has been filmed yet." : "<cr>Stop</c> the render? The video will <cy>end here</c>.",
+            "Keep going", empty ? "Cancel it" : "Stop", [] {
+                // It may have ended by itself meanwhile.
+                auto& r = Global::get().renderer;
+                if (r.recordingAudio) r.stopAudio();
+                else if (r.recording) r.stop(Global::getCurrentFrame());
+            });
     }
     else {
         // The thread of the last one still uses these options.
         if (g.renderer.saving) {
             Notification::create("The last render is still being saved", NotificationIcon::Warning)->show();
-            return false;
+            return;
         }
 
         g.renderer.usingApi = Renderer::shouldUseAPI();
@@ -502,46 +501,44 @@ bool Renderer::toggle() {
                     }
                 }
             );
-            return false;
+            return;
         }
 
         g.renderer.ffmpegPath = Utils::toUtf8(ffmpegPath);
 #else
         if (!foundApi) {
             FLAlertLayer::create("Error", "<cl>FFmpeg API</c> not found. Download it to render a level.", "Ok")->show();
-            return false;
+            return;
         }
 #endif
 
         if (!PlayLayer::get()) {
             FLAlertLayer::create("Warning", "<cl>Open a level</c> to start rendering it.", "Ok")->show();
-            return false;
+            return;
         }
 
         if (!between(savedNumber("render_width2"), 2, 8192) || !between(savedNumber("render_height"), 2, 8192) || !between(savedNumber("render_fps"), 1, 240)) {
             FLAlertLayer::create("Error", "The <cl>size</c> has to be between 2 and 8192, and the <cl>FPS</c> between 1 and 240.", "Ok")->show();
-            return false;
+            return;
         }
 
         std::filesystem::path path = Utils::getPathSetting("render_folder");
         std::error_code ec;
 
-        if (std::filesystem::exists(path, ec))
-            g.renderer.start();
-        else {
-            if (utils::file::createDirectoryAll(Utils::fromStd(path)).isOk())
-                g.renderer.start();
-            else {
-                FLAlertLayer::create("Error", "There was an error getting the renders folder. ID: 11", "Ok")->show();
-                return false;
-            }
+        if (!std::filesystem::exists(path, ec) && utils::file::createDirectoryAll(Utils::fromStd(path)).isErr()) {
+            FLAlertLayer::create("Error", "There was an error getting the renders folder. ID: 11", "Ok")->show();
+            return;
         }
+
+        std::string codec = Mod::get()->getSavedValue<std::string>("render_codec");
+        ask("Start Render",
+            fmt::format("<cg>Start</c> rendering this level?\n<cl>{}x{}</c>, <cl>{} FPS</c>{}",
+                savedNumber("render_width2"), savedNumber("render_height"), savedNumber("render_fps"), codec.empty() ? "" : ", <cl>" + codec + "</c>"),
+            "Cancel", "Start", [] {
+                auto& r = Global::get().renderer;
+                if (!r.running() && !r.saving) r.start();
+            });
     }
-
-    Global::syncInputMods();
-    Interface::updateLabels();
-
-    return true;
 }
 
 void Renderer::start() {
@@ -825,11 +822,63 @@ void Renderer::start() {
 
         std::vector<uint8_t> frame;
         size_t frames = 0;
+
+        // Empty or what went wrong.
+        std::string apiError;
+        auto send = [&](std::vector<uint8_t> const& picture) {
+            if (usingApi) {
+                auto res = ffmpeg.writeFrame(picture);
+                if (res.isErr()) apiError = fmt::format("FFmpeg API failed: {}", res.unwrapErr());
+                return res.isOk();
+            }
+            #ifdef GEODE_IS_WINDOWS
+            return connection.open() ? connection.write(picture.data(), picture.size()) : process.m_stdin.write(picture.data(), picture.size());
+            #else
+            return false;
+            #endif
+        };
+
+        auto sendingFailed = [&] {
+            if (usingApi) {
+                fail(apiError);
+                ffmpeg.stop();
+            }
+            #ifdef GEODE_IS_WINDOWS
+            else {
+                // It's gone, the rest of the level would be for nothing.
+                connection.close();
+                onLinux ? linuxFfmpeg.wait(std::chrono::seconds(10)) : process.close();
+                ffmpegFailed();
+            }
+            #endif
+        };
+
 #ifdef GEODE_IS_WINDOWS
-        size_t pixelCount = static_cast<size_t>(width) * height;
-        std::vector<uint8_t> converted(sendYuv ? pixels::yuvSize(width, height) : pixelCount * 3);
-#else
-        std::vector<uint8_t>& converted = frame;
+        // One picture is converted by a few threads while the one before is sent.
+        size_t threads = std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 1, 4);
+        Workers workers(threads);
+        std::vector<uint8_t> converted[2];
+        for (auto& picture : converted) picture.resize(sendYuv ? pixels::yuvSize(width, height) : static_cast<size_t>(width) * height * 3);
+        size_t current = 0;
+        bool unsent = false;
+        double sending = 0.0, converting = 0.0;
+
+        auto convertAndSend = [&] {
+            auto start = Clock::now();
+            workers.start([&](size_t i) {
+                size_t half = height / 2; // pairs of rows
+                (sendYuv ? pixels::toYuv : pixels::toRgb)(frame.data(), converted[current].data(), width, height, half * i / threads * 2, half * (i + 1) / threads * 2);
+            });
+
+            bool sent = !unsent || send(converted[1 - current]);
+            sending += std::chrono::duration<double>(Clock::now() - start).count();
+            workers.wait();
+            converting += workers.seconds();
+
+            unsent = true;
+            current = 1 - current;
+            return sent;
+        };
 #endif
 
         while (true) {
@@ -852,26 +901,16 @@ void Renderer::start() {
             filmed++;
 
 #ifdef GEODE_IS_WINDOWS
-            (sendYuv ? pixels::toYuv : pixels::toRgb)(frame.data(), converted.data(), width, height);
+            if (!convertAndSend()) return sendingFailed();
+#else
+            if (!send(frame)) return sendingFailed();
 #endif
-
-            if (usingApi) {
-                auto res = ffmpeg.writeFrame(converted);
-                if (res.isErr()) {
-                    fail(fmt::format("FFmpeg API failed: {}", res.unwrapErr()));
-                    ffmpeg.stop();
-                    return;
-                }
-            }
-            #ifdef GEODE_IS_WINDOWS
-            else if (!(connection.open() ? connection.write(converted.data(), converted.size()) : process.m_stdin.write(converted.data(), converted.size()))) {
-                // It's gone, the rest of the level would be for nothing.
-                connection.close();
-                onLinux ? linuxFfmpeg.wait(std::chrono::seconds(10)) : process.close();
-                return ffmpegFailed();
-            }
-            #endif
         }
+
+#ifdef GEODE_IS_WINDOWS
+        if (unsent && !send(converted[1 - current])) return sendingFailed();
+        log::info("Render: {:.2f}s to send the frames, {:.2f}s to convert them with {} threads", sending, converting, threads);
+#endif
 
         if (frames == 0) {
             if (usingApi) ffmpeg.stop();
@@ -1115,8 +1154,8 @@ void Renderer::stop(int frame) {
     double videoLength = static_cast<double>(shot) / fps;
     if (recording) {
         double real = std::chrono::duration<double>(Clock::now() - started).count();
-        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s ({} updates), drawing {:.2f}s, waiting for ffmpeg {:.2f}s, sound {:.2f}s",
-            shot, real, real > 0.0 ? videoLength / real : 0.0, spent.game, updates, spent.draw, spent.ffmpeg, spent.sound);
+        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s ({} updates), drawing {:.2f}s, waiting for ffmpeg {:.2f}s ({:.2f}s of it copying), sound {:.2f}s",
+            shot, real, real > 0.0 ? videoLength / real : 0.0, spent.game, updates, spent.draw, spent.ffmpeg, spent.reading, spent.sound);
     }
 
     if (liveAudio) {
@@ -1371,7 +1410,10 @@ void Renderer::handOver() {
         }
     }
 
-    renderer.read(frame);
+    {
+        Stopwatch copying { spent.reading };
+        renderer.read(frame);
+    }
     {
         std::lock_guard guard(lock);
         if (!writerDone) waiting.push_back(std::move(frame));

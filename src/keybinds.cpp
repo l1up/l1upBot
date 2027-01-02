@@ -98,9 +98,7 @@ static void onKeybind(std::string_view id, bool down) {
   }
 
   if (id == "toggle_render" && PlayLayer::get()) {
-    if (Renderer::toggle() && g.renderer.recording)
-      Notification::create("Started Rendering", NotificationIcon::Info)->show();
-
+    Renderer::toggle();
     if (menu && menu->renderToggle) menu->renderToggle->toggle(g.renderer.running());
   }
 }

@@ -137,7 +137,7 @@ public:
     bool soundOnly() const { return recordingAudio && startedAudio; }
 
     bool filming = false;                                       // there's a frame to show
-    struct { double game = 0, draw = 0, ffmpeg = 0, sound = 0; } spent; // seconds, for the log
+    struct { double game = 0, draw = 0, ffmpeg = 0, reading = 0, sound = 0; } spent; // seconds, for the log
     std::chrono::steady_clock::time_point started = {};
     float pace = 1.f;                                           // level time per real time
     float lastSteps = 0.f;
@@ -166,9 +166,9 @@ public:
     void handleRecording(PlayLayer* pl, int frame);
     void handleAudioRecording(PlayLayer* pl, int frame);
     
-    // Starts a render, or asks whether to stop the one that runs. True if it started.
-    static bool toggle();
-    static void askToStop();
+    // Asks whether to start a render, or to stop the one that runs.
+    static void toggle();
+    static void ask(char const* title, std::string const& text, char const* no, char const* yes, void (*confirmed)());
     bool running() const { return recording || recordingAudio; }
     static void levelClosed(); // ends a render that is still going
     static bool shouldUseAPI();

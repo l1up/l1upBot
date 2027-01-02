@@ -10,9 +10,13 @@ namespace pixels {
 
     constexpr size_t yuvSize(size_t width, size_t height) { return width * height * 3 / 2; }
 
+    // Both only do the rows from `first` to before `last`, so threads can share a picture.
+
     // The same order of rows, as RGB.
-    inline void toRgb(uint8_t const* from, uint8_t* to, size_t width, size_t height) {
-        for (size_t i = 0; i < width * height; i++, from += 4, to += 3) {
+    inline void toRgb(uint8_t const* from, uint8_t* to, size_t width, size_t, size_t first, size_t last) {
+        from += first * width * 4;
+        to += first * width * 3;
+        for (size_t i = first * width; i < last * width; i++, from += 4, to += 3) {
             to[0] = from[2];
             to[1] = from[1];
             to[2] = from[0];
@@ -20,13 +24,13 @@ namespace pixels {
     }
 
     // Right side up, as yuv420p in the colors of HD video (BT.709, limited range).
-    // `width` and `height` have to be even.
-    inline void toYuv(uint8_t const* from, uint8_t* to, size_t width, size_t height) {
+    // All numbers have to be even.
+    inline void toYuv(uint8_t const* from, uint8_t* to, size_t width, size_t height, size_t first, size_t last) {
         // Parts of 2^14, for blue, green and red.
         constexpr int y[] = { 1016, 10064, 2991 }, u[] = { 7196, -5547, -1649 }, v[] = { -660, -6536, 7196 };
         constexpr int yAdd = (16 << 14) + (1 << 13), uvAdd = (128 << 16) + (1 << 15);
 
-        uint8_t* uOut = to + width * height;
+        uint8_t* uOut = to + width * height + first * width / 4;
         uint8_t* vOut = uOut + width * height / 4;
 
         auto weights = [](int const* w) {
@@ -44,7 +48,7 @@ namespace pixels {
 
         size_t const wide = width & ~size_t(7);
 
-        for (size_t row = 0; row < height; row += 2) {
+        for (size_t row = first; row < last; row += 2) {
             uint8_t const* lines[] = { from + (height - 1 - row) * width * 4, from + (height - 2 - row) * width * 4 };
 
             for (int l = 0; l < 2; l++) {
