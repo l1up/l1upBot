@@ -178,7 +178,7 @@ class $modify(CCScheduler) {
         } while (r.recording && Clock::now() - start < std::chrono::milliseconds(90));
 
         double all = std::chrono::duration<double>(Clock::now() - start).count();
-        r.spent.game += all - (r.spent.draw - before.draw) - (r.spent.ffmpeg - before.ffmpeg) - (r.spent.sound - before.sound);
+        r.spent.game += all - (r.spent.draw - before.draw) - (r.spent.ffmpeg - before.ffmpeg) - (r.spent.reading - before.reading) - (r.spent.sound - before.sound);
 
         // Sound that plays by itself has to go along, objects that move to the music
         // would be out of time.
@@ -654,10 +654,9 @@ void Renderer::start() {
     int bitrateApi = geode::utils::numFromString<int64_t>(mod->getSavedValue<std::string>("render_bitrate")).unwrapOr(30) * 1000000;
 
     waiting.clear();
-    spare.clear();
-    maxWaiting = std::clamp<size_t>((96 << 20) / renderer.frameSize(), 2, 8);
+    done.clear();
     renderedFrames.clear();
-    renderer.begin(); // the level gets its size with each update, menus keep theirs
+    renderer.begin(std::clamp<size_t>((140 << 20) / renderer.frameSize(), 2, 8)); // the level gets its size with each update, menus keep theirs
 #ifdef GEODE_IS_WINDOWS
     waitForScreen(false);
 #endif
@@ -687,8 +686,8 @@ void Renderer::start() {
             {
                 std::lock_guard guard(lock);
                 writerDone = true;
+                for (auto const& picture : waiting) done.push_back(picture.slot);
                 waiting.clear();
-                spare.clear();
             }
             frameSignal.notify_all();
         };
@@ -824,7 +823,7 @@ void Renderer::start() {
             #endif
         }
 
-        std::vector<uint8_t> frame;
+        MyRenderTexture::Picture frame;
         size_t frames = 0;
 
         // Empty or what went wrong.
@@ -867,11 +866,16 @@ void Renderer::start() {
         bool unsent = false;
         double sending = 0.0, converting = 0.0;
 
+        std::vector<uint8_t> black;
         auto convertAndSend = [&] {
+            if (!frame.pixels) { // the driver didn't hand it out
+                black.resize(static_cast<size_t>(width) * height * 4);
+                frame.pixels = black.data();
+            }
             auto start = Clock::now();
             workers.start([&](size_t i) {
                 size_t half = height / 2; // pairs of rows
-                (sendYuv ? pixels::toYuv : pixels::toRgb)(frame.data(), converted[current].data(), width, height, half * i / threads * 2, half * (i + 1) / threads * 2);
+                (sendYuv ? pixels::toYuv : pixels::toRgb)(frame.pixels, converted[current].data(), width, height, half * i / threads * 2, half * (i + 1) / threads * 2);
             });
 
             bool sent = !unsent || send(converted[1 - current]);
@@ -896,19 +900,23 @@ void Renderer::start() {
                     break;
                 }
 
-                if (!frame.empty()) spare.push_back(std::move(frame));
-                frame = std::move(waiting.front());
+                frame = waiting.front();
                 waiting.pop_front();
             }
-            frameSignal.notify_all();
             frames++;
             filmed++;
 
 #ifdef GEODE_IS_WINDOWS
-            if (!convertAndSend()) return sendingFailed();
+            bool sent = convertAndSend();
 #else
-            if (!send(frame)) return sendingFailed();
+            bool sent = send(*frame.memory);
 #endif
+            {
+                std::lock_guard guard(lock);
+                done.push_back(frame.slot);
+            }
+            frameSignal.notify_all();
+            if (!sent) return sendingFailed();
         }
 
 #ifdef GEODE_IS_WINDOWS
@@ -1158,7 +1166,7 @@ void Renderer::stop(int frame) {
     double videoLength = static_cast<double>(shot) / fps;
     if (recording) {
         double real = std::chrono::duration<double>(Clock::now() - started).count();
-        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s ({} updates), drawing {:.2f}s, waiting for ffmpeg {:.2f}s ({:.2f}s of it copying), sound {:.2f}s",
+        log::info("Render: {} frames in {:.2f}s, {:.2f}x real time. Game {:.2f}s ({} updates), drawing {:.2f}s, waiting for ffmpeg {:.2f}s, for the graphics card {:.2f}s, sound {:.2f}s",
             shot, real, real > 0.0 ? videoLength / real : 0.0, spent.game, updates, spent.draw, spent.ffmpeg, spent.reading, spent.sound);
     }
 
@@ -1213,6 +1221,7 @@ void Renderer::stop(int frame) {
 #ifdef GEODE_IS_WINDOWS
     waitForScreen(true);
 #endif
+    takeBack(true);
     renderer.end();
     changeRes(true);
 }
@@ -1240,17 +1249,23 @@ void MyRenderTexture::end() {
     fbo = 0;
 
 #ifdef GEODE_IS_WINDOWS
-    if (buffers[0] != 0) glDeleteBuffers(bufferCount, buffers);
-    buffers[0] = 0;
+    if (!buffers.empty()) glDeleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
+    buffers.clear();
+#else
+    memory.clear();
 #endif
+    slots = 0;
+    freeSlots.clear();
+    drawn.clear();
 
     CC_SAFE_RELEASE_NULL(preview);
     CC_SAFE_RELEASE_NULL(texture);
 }
 
-void MyRenderTexture::begin() {
+void MyRenderTexture::begin(size_t waiting) {
     end();
-    written = pending = 0;
+    slots = onTheWay + waiting;
+    for (size_t i = 0; i < slots; i++) freeSlots.push_back(i);
 
     int oldFbo = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
@@ -1272,12 +1287,15 @@ void MyRenderTexture::begin() {
     preview->retain();
 
 #ifdef GEODE_IS_WINDOWS
-    glGenBuffers(bufferCount, buffers);
+    buffers.resize(slots);
+    glGenBuffers(static_cast<GLsizei>(slots), buffers.data());
     for (unsigned buffer : buffers) {
         glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
         glBufferData(GL_PIXEL_PACK_BUFFER, static_cast<size_t>(width) * height * 4, nullptr, GL_STREAM_READ);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+#else
+    memory.resize(slots);
 #endif
 }
 
@@ -1292,38 +1310,50 @@ void MyRenderTexture::draw(PlayLayer* pl) {
     pl->visit();
     drawing = false;
 
+    size_t slot = freeSlots.back();
+    freeSlots.pop_back();
+    drawn.push_back(slot);
+
 #ifdef GEODE_IS_WINDOWS
     // Only asks for the picture. The graphics card copies it while the game goes on
     // with the next one, and BGRA is the way it has it already.
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[written++ % bufferCount]);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[slot]);
     glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    pending++;
+#else
+    memory[slot].resize(frameSize());
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, memory[slot].data());
 #endif
 
     glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
     CCDirector::sharedDirector()->setViewport();
 }
 
-void MyRenderTexture::read(std::vector<uint8_t>& pixels) {
-    pixels.resize(frameSize());
+MyRenderTexture::Picture MyRenderTexture::take() {
+    Picture picture { drawn.front() };
+    drawn.pop_front();
+
 #ifdef GEODE_IS_WINDOWS
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[(written - pending--) % bufferCount]);
-
-    if (auto* from = static_cast<uint8_t const*>(glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY))) {
-        std::memcpy(pixels.data(), from, pixels.size());
-        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-    }
-
+    // The writer's threads read it right from there, at 4K a copy takes longer than
+    // everything else the game does for a frame.
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[picture.slot]);
+    picture.pixels = static_cast<uint8_t const*>(glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY));
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 #else
-    int oldFbo = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-    glBindFramebuffer(GL_FRAMEBUFFER, oldFbo);
+    picture.memory = &memory[picture.slot];
+    picture.pixels = picture.memory->data();
 #endif
+    return picture;
+}
+
+void MyRenderTexture::giveBack(size_t slot) {
+#ifdef GEODE_IS_WINDOWS
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffers[slot]);
+    glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+#endif
+    freeSlots.push_back(slot);
 }
 
 void MyRenderTexture::show() {
@@ -1361,6 +1391,10 @@ void Renderer::desynced(PlayLayer* pl) {
 }
 
 void Renderer::captureFrame() {
+    {
+        Stopwatch timer { spent.ffmpeg };
+        takeBack(false);
+    }
     {
         Stopwatch timer { spent.draw };
         PlayLayer* pl = PlayLayer::get();
@@ -1401,28 +1435,32 @@ void Renderer::setVolumes(float sfx, float music) {
     fmod->m_backgroundMusicChannel->setVolume(music);
 }
 
-// Gives the oldest frame to the writer's thread, once there's room for it.
+// Gives the oldest frame to the writer's thread.
 void Renderer::handOver() {
-    Stopwatch timer { spent.ffmpeg };
-    std::vector<uint8_t> frame;
-    {
-        std::unique_lock guard(lock);
-        frameSignal.wait(guard, [this] { return waiting.size() < maxWaiting || writerDone; });
-        if (!spare.empty()) {
-            frame = std::move(spare.back());
-            spare.pop_back();
-        }
-    }
-
-    {
-        Stopwatch copying { spent.reading };
-        renderer.read(frame);
-    }
+    Stopwatch timer { spent.reading };
+    auto picture = renderer.take();
     {
         std::lock_guard guard(lock);
-        if (!writerDone) waiting.push_back(std::move(frame));
+        writerDone ? done.push_back(picture.slot) : waiting.push_back(picture);
     }
     frameSignal.notify_all();
+}
+
+// Makes the slots free that the writer's thread is done with. Waits for one if there is
+// none, or for all of them.
+void Renderer::takeBack(bool all) {
+    while (true) {
+        std::vector<size_t> slots;
+        {
+            std::lock_guard guard(lock);
+            slots.swap(done);
+        }
+        for (size_t slot : slots) renderer.giveBack(slot);
+        if (all ? renderer.allBack() : renderer.canDraw()) return;
+
+        std::unique_lock guard(lock);
+        frameSignal.wait(guard, [this] { return !done.empty(); });
+    }
 }
 
 bool Renderer::macroFinished() {

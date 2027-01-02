@@ -18,40 +18,49 @@ public:
     unsigned width = 0, height = 0;
     bool drawing = false;
 
-    void begin();
+    void begin(size_t waiting); // room for that many besides those on their way
     void end(); // gives the video memory back
 
     void draw(PlayLayer* pl);
     void show(); // the last frame, on screen
 
-    // Frames that are drawn and not read yet. On Windows a few wait their turn, so the
-    // game doesn't have to stand still until the graphics card is done with one.
+    // A picture as it came from the graphics card, the bottom row first: BGRA on
+    // Windows, RGB elsewhere. It stays where it is until its slot is given back.
+    struct Picture {
+        size_t slot = 0;
+        uint8_t const* pixels = nullptr;
+        std::vector<uint8_t> const* memory = nullptr; // the same, not on Windows
+    };
 #ifdef GEODE_IS_WINDOWS
-    static constexpr int bufferCount = 3;
-    bool full() const { return pending == bufferCount; }
-    bool hasFrames() const { return pending > 0; }
+    static constexpr size_t pixelSize = 4;
+    // That many are on their way from the graphics card, the game doesn't have to stand
+    // still until it's done with one.
+    static constexpr size_t onTheWay = 3;
 #else
-    bool full() const { return true; }
-    bool hasFrames() const { return false; }
-#endif
-    void read(std::vector<uint8_t>& pixels); // the oldest one
-
-    // What read() gives, the bottom row first: BGRA on Windows, RGB elsewhere.
-#ifdef GEODE_IS_WINDOWS
-    static constexpr int pixelSize = 4;
-#else
-    static constexpr int pixelSize = 3;
+    static constexpr size_t pixelSize = 3;
+    static constexpr size_t onTheWay = 1;
 #endif
     size_t frameSize() const { return static_cast<size_t>(width) * height * pixelSize; }
+
+    // draw() takes a free slot. take() gives the oldest picture that's drawn.
+    bool canDraw() const { return !freeSlots.empty(); }
+    bool full() const { return drawn.size() >= onTheWay; }
+    bool hasFrames() const { return !drawn.empty(); }
+    bool allBack() const { return freeSlots.size() == slots; }
+    Picture take();
+    void giveBack(size_t slot);
 
 private:
     unsigned fbo = 0;
     cocos2d::CCTexture2D* texture = nullptr;
     cocos2d::CCSprite* preview = nullptr;
-    unsigned written = 0;
-    unsigned pending = 0;
+    size_t slots = 0;
+    std::vector<size_t> freeSlots;
+    std::deque<size_t> drawn;
 #ifdef GEODE_IS_WINDOWS
-    unsigned buffers[bufferCount] = {};
+    std::vector<unsigned> buffers;
+#else
+    std::vector<std::vector<uint8_t>> memory;
 #endif
 };
 
@@ -114,13 +123,12 @@ public:
 
     MyRenderTexture renderer;
     ffmpeg::events::Recorder ffmpeg;
-    // Frames on their way to the writer's thread, and used ones to fill again. A few
-    // in between keep both sides busy when one of them takes a moment longer.
-    std::deque<std::vector<uint8_t>> waiting;
-    std::vector<std::vector<uint8_t>> spare;
-    size_t maxWaiting = 2;
+    // Frames on their way to the writer's thread, and the slots it's done with. A few in
+    // between keep both sides busy when one of them takes a moment longer.
+    std::deque<MyRenderTexture::Picture> waiting;
+    std::vector<size_t> done;
     std::mutex lock;
-    // Told whenever `waiting` or writerDone changes.
+    // Told whenever one of them or writerDone changes.
     std::condition_variable frameSignal;
     bool writerDone = false;             // nobody takes frames any more
     std::atomic<bool> saving = false;    // the last render's thread is still at work
@@ -145,6 +153,7 @@ public:
 
     void captureFrame();
     void handOver();
+    void takeBack(bool all);
     int stepsForUpdate(PlayLayer* pl);
     void desynced(PlayLayer* pl);
     void moveSound(double dt);
