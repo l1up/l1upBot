@@ -686,7 +686,7 @@ void Renderer::start() {
             std::string reason = ffmpegReason();
             fail("ffmpeg <cr>couldn't make the video</c>. Check the codec and the args."
                 + (reason.empty() ? "" : "\nIt said: <cy>" + reason + "</c>")
-                + (wantsLinux && !onLinux ? "\nOn Linux, NVIDIA's encoder needs <cl>ffmpeg installed on the system</c>." : ""));
+                + (wantsLinux && !onLinux ? "\nYour <cl>system's own ffmpeg</c> couldn't be used either, the log says why." : ""));
         };
         #endif
 
