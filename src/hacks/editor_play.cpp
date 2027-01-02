@@ -65,6 +65,8 @@ class $modify(EditorPauseLayer) {
     bool init(LevelEditorLayer* layer) {
         if (!EditorPauseLayer::init(layer)) return false;
 
+        if (Utils::usesFloatingButton()) return true;
+
         #ifdef GEODE_IS_WINDOWS
         if (!Mod::get()->getSettingValue<bool>("menu_show_button")) return true;
         #endif

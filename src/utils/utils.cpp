@@ -372,6 +372,10 @@ cocos2d::CCSprite* Utils::createCheatIcon(std::string const& id, float size) {
     return icon;
 }
 
+bool Utils::usesFloatingButton() {
+    return Mod::get()->getSettingValue<bool>("floating_button");
+}
+
 cocos2d::CCSprite* Utils::createMenuButtonSprite(float vanillaScale) {
     cocos2d::CCSprite* vanilla = cocos2d::CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
     cocos2d::CCSprite* normal = cocos2d::CCSprite::create("menu-button.png"_spr);

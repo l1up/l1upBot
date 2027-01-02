@@ -56,7 +56,7 @@ private:
 
     static bool shown() {
         auto& g = Global::get();
-        if (!g.mod->getSettingValue<bool>("floating_button") || g.layer) return false;
+        if (!Utils::usesFloatingButton() || g.layer) return false;
         if (playing() && g.mod->getSettingValue<bool>("floating_button_hide_playing")) return false;
 
         // It would be in front of a popup, and take the touches meant for it.

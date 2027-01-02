@@ -25,6 +25,8 @@ public:
     // Options that count as cheats, by their saved value (list in utils.cpp).
     static bool isCheatOption(std::string const& id);
     static bool anyCheatEnabled();
+    // The floating button takes the place of the bot's buttons in the game's menus.
+    static bool usesFloatingButton();
 
     // resources/cheat-icon.png, only visible while that option is on.
     static cocos2d::CCSprite* createCheatIcon(std::string const& id, float size);

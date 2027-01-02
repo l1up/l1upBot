@@ -78,7 +78,7 @@ class $modify(EndLevelLayer) {
         EndLevelLayer::customSetup();
         auto& g = Global::get();
 
-        if (g.mod->getSettingValue<bool>("endscreen_button")) {
+        if (g.mod->getSettingValue<bool>("endscreen_button") && !Utils::usesFloatingButton()) {
 			cocos2d::CCSize winSize = CCDirector::sharedDirector()->getWinSize();
 
 			CCSprite* sprite = Utils::createMenuButtonSprite(0.350f);
@@ -158,7 +158,7 @@ class $modify(GameLevelOptionsLayer) {
     static GameLevelOptionsLayer* create(GJGameLevel* level) {
         GameLevelOptionsLayer* ret = GameLevelOptionsLayer::create(level);
 
-        if (!Mod::get()->getSettingValue<bool>("level_settings_button")) return ret;
+        if (!Mod::get()->getSettingValue<bool>("level_settings_button") || Utils::usesFloatingButton()) return ret;
 
         CCSprite* sprite = Utils::createMenuButtonSprite(0.350f);
             

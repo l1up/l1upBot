@@ -43,6 +43,8 @@ class $modify(PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
+        if (Utils::usesFloatingButton()) return;
+
         #ifdef GEODE_IS_WINDOWS
 
         if (!Mod::get()->getSettingValue<bool>("menu_show_button")) return;

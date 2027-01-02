@@ -512,7 +512,11 @@ void Renderer::toggle() {
         g.renderer.ffmpegPath = Utils::toUtf8(ffmpegPath);
 #else
         if (!foundApi) {
+#if L1UP_GD_2091
+            FLAlertLayer::create("Error", "Renders on Android need the <cl>FFmpeg API</c> mod, which <cr>isn't out for this version of the game</c> yet.", "Ok")->show();
+#else
             FLAlertLayer::create("Error", "<cl>FFmpeg API</c> not found. Download it to render a level.", "Ok")->show();
+#endif
             return;
         }
 #endif

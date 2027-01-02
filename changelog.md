@@ -9,6 +9,7 @@
 * The window no longer changes size when you start a render
 * Fixed the end screen showing up for a moment with "Hide endscreen" on
 * Fixed render presets forgetting the file extension
+* Android on 2.2091 can't render yet, the FFmpeg API mod it needs isn't out for that version
 
 ## Everything else
 * Added a floating button that opens the menu from anywhere (on by default on Android). You can drag it around, and turn it off in the settings

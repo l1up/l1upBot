@@ -162,7 +162,7 @@
 		},
 		"floating_button": {
 			"name": "Floating Button",
-			"description": "Shows a button that opens the menu from anywhere. Drag it to where you want it.",
+			"description": "Shows a button that opens the menu from anywhere, in place of the bot's buttons in the game's menus. Drag it to where you want it.",
 			"type": "bool",
 			"default": {
 				"win": false,
