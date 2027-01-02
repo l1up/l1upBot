@@ -171,7 +171,8 @@ namespace subprocess {
         }
 
         // False if the program ends, or takes forever, without having connected.
-        bool accept(HANDLE process) {
+        template <class Ended>
+        bool accept(Ended&& ended) {
             for (int i = 0; i < 300 && !open(); i++) {
                 fd_set waiting = {};
                 waiting.fd_count = 1;
@@ -179,7 +180,7 @@ namespace subprocess {
                 timeval time = { 0, 100000 };
 
                 if (select(0, &waiting, nullptr, nullptr, &time) > 0) m_socket = ::accept(m_listener, nullptr, nullptr);
-                else if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT) break;
+                else if (ended()) break;
             }
             closeSocket(m_listener);
             if (!open()) return false;

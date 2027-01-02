@@ -1,6 +1,7 @@
 #include "../includes.hpp"
 #include "../ui/game_ui.hpp"
 #include "../utils/subprocess.hpp"
+#include "../utils/linux_ffmpeg.hpp"
 #include "../hacks/frame_stepper.hpp"
 #ifdef GEODE_IS_WINDOWS
 #include "pixels.hpp"
@@ -617,8 +618,7 @@ void Renderer::start() {
     spare.clear();
     maxWaiting = std::clamp<size_t>((96 << 20) / renderer.frameSize(), 2, 8);
     renderedFrames.clear();
-    renderer.begin();
-    changeRes(false);
+    renderer.begin(); // the level gets its size with each update, menus keep theirs
 #ifdef GEODE_IS_WINDOWS
     waitForScreen(false);
 #endif
@@ -675,11 +675,18 @@ void Renderer::start() {
         #ifdef GEODE_IS_WINDOWS
         if (!usingApi) extraArgs = argsFor(codec, extraArgs);
 
-        auto ffmpegFailed = [&fail] {
+        // NVIDIA's encoder can't be reached with ffmpeg.exe there.
+        std::string codecName = codec;
+        bool wantsLinux = !usingApi && subprocess::isWine() && codec.find("nvenc") != std::string::npos;
+        bool onLinux = false;
+        LinuxFfmpeg linuxFfmpeg(Utils::toStd(Mod::get()->getSaveDir()));
+
+        auto ffmpegFailed = [&] {
             logFfmpegError();
             std::string reason = ffmpegReason();
-            fail("ffmpeg.exe <cr>couldn't make the video</c>. Check the codec and the args."
-                + (reason.empty() ? "" : "\nIt said: <cy>" + reason + "</c>"));
+            fail("ffmpeg <cr>couldn't make the video</c>. Check the codec and the args."
+                + (reason.empty() ? "" : "\nIt said: <cy>" + reason + "</c>")
+                + (wantsLinux && !onLinux ? "\nOn Linux, NVIDIA's encoder needs <cl>ffmpeg installed on the system</c>." : ""));
         };
         #endif
 
@@ -720,7 +727,7 @@ void Renderer::start() {
             #ifdef GEODE_IS_WINDOWS
             sendYuv = canSendYuv(videoArgs, extraArgs);
 
-            auto run = [&](std::string const& input) {
+            auto arguments = [&](std::string const& input, std::string const& output) {
                 std::string colors, filters;
                 if (sendYuv) {
                     colors = "-color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 ";
@@ -728,10 +735,14 @@ void Renderer::start() {
                 }
                 else filters = fmt::format(" -vf \"vflip,{}{}\"", videoArgs, fadeArgs);
 
-                command = fmt::format(
-                    "\"{}\" -y -f rawvideo -pix_fmt {} {}-s {}x{} -r {} -i {} {}{}{}{}{} -an \"{}\" ",
-                    ffmpegPath, sendYuv ? "yuv420p" : "rgb24", colors, width, height, fps, input, codec, bitrate, colors, extraArgs, filters, path
+                return fmt::format(
+                    "-y -f rawvideo -pix_fmt {} {}-s {}x{} -r {} -i {} {}{}{}{}{} -an \"{}\"",
+                    sendYuv ? "yuv420p" : "rgb24", colors, width, height, fps, input, codec, bitrate, colors, extraArgs, filters, output
                 );
+            };
+
+            auto run = [&](std::string const& input) {
+                command = fmt::format("\"{}\" {}", ffmpegPath, arguments(input, path));
                 log::info("Executing: {}", command);
                 process = subprocess::Popen(command, ffmpegLog().wstring());
             };
@@ -739,16 +750,37 @@ void Renderer::start() {
             std::error_code ec;
             std::filesystem::remove(ffmpegLog(), ec);
 
+            auto address = [&] { return fmt::format("tcp://127.0.0.1:{}", connection.port()); };
+
+            if (wantsLinux && connection.listen()) {
+                std::string args = arguments(address(), LinuxFfmpeg::unixPath(Utils::toPath(path)));
+                log::info("Executing with the system's ffmpeg: {}", args);
+
+                onLinux = linuxFfmpeg.start(codecName, Utils::toPath(ffmpegPath).parent_path(), args, ffmpegLog())
+                    && connection.accept([&] { return linuxFfmpeg.ended(); });
+
+                if (onLinux) {
+                    std::string text = utils::file::readString(Utils::fromStd(ffmpegLog())).unwrapOr("");
+                    log::info("Render: {}", text.substr(0, text.find('\n')));
+                }
+                else {
+                    connection.close();
+                    log::warn("Render: the system's ffmpeg can't be used, trying ffmpeg.exe. {}",
+                        utils::file::readString(Utils::fromStd(ffmpegLog())).unwrapOr(""));
+                    std::filesystem::remove(ffmpegLog(), ec);
+                }
+            }
+
             // Wine's pipes only manage about 60 frames a second.
-            if (subprocess::isWine() && connection.listen()) {
-                run(fmt::format("tcp://127.0.0.1:{}", connection.port()));
-                if (!connection.accept(process.m_proc_info.hProcess)) {
+            if (!onLinux && subprocess::isWine() && connection.listen()) {
+                run(address());
+                if (!connection.accept([&] { return WaitForSingleObject(process.m_proc_info.hProcess, 0) != WAIT_TIMEOUT; })) {
                     log::warn("Render: ffmpeg.exe didn't connect, using a pipe");
                     process.close();
                     run("-");
                 }
             }
-            else run("-");
+            else if (!onLinux) run("-");
             #endif
         }
 
@@ -796,7 +828,7 @@ void Renderer::start() {
             else if (!(connection.open() ? connection.write(converted.data(), converted.size()) : process.m_stdin.write(converted.data(), converted.size()))) {
                 // It's gone, the rest of the level would be for nothing.
                 connection.close();
-                process.close();
+                onLinux ? linuxFfmpeg.wait(std::chrono::seconds(10)) : process.close();
                 return ffmpegFailed();
             }
             #endif
@@ -808,7 +840,7 @@ void Renderer::start() {
         else {
             #ifdef GEODE_IS_WINDOWS
             connection.close();
-            if (process.close()) return ffmpegFailed();
+            if (onLinux ? linuxFfmpeg.wait(std::chrono::minutes(2)) : process.close()) return ffmpegFailed();
             #endif
         }
 
@@ -910,10 +942,26 @@ void Renderer::start() {
             float fadeOutStart = totalTime - fadeOutTime;
 
             if (fadeOutVideo) {
-                command = fmt::format("\"{}\" -i \"{}\" -vf \"fade=t=out:st={}:d={}\" {}{}-c:a copy \"{}\"", ffmpegPath, path, fadeOutStart, std::to_string(fadeOutTime), codec, bitrate, path + "_temp" + extension);
+                auto fadeArguments = [&](std::string const& from, std::string const& to) {
+                    return fmt::format("-y -i \"{}\" -vf \"fade=t=out:st={}:d={}\" {}{}-c:a copy \"{}\"", from, fadeOutStart, fadeOutTime, codec, bitrate, to);
+                };
+                std::string faded = path + "_temp" + extension;
+                bool worked;
 
-                log::info("Executing (Fade Out): {}", command);
-                if (runFfmpeg(command)) {
+                if (onLinux) {
+                    command = fadeArguments(LinuxFfmpeg::unixPath(videoPath), LinuxFfmpeg::unixPath(Utils::toPath(faded)));
+                    log::info("Executing with the system's ffmpeg (Fade Out): {}", command);
+                    worked = linuxFfmpeg.start(codecName, Utils::toPath(ffmpegPath).parent_path(), command, ffmpegLog())
+                        && linuxFfmpeg.wait(std::chrono::hours(1)) == 0;
+                    if (!worked) logFfmpegError();
+                }
+                else {
+                    command = fmt::format("\"{}\" {}", ffmpegPath, fadeArguments(path, faded));
+                    log::info("Executing (Fade Out): {}", command);
+                    worked = runFfmpeg(command);
+                }
+
+                if (worked) {
                     std::error_code ec;
                     std::filesystem::remove(videoPath, ec);
                     if (ec) log::warn("Failed to remove old render file.");
