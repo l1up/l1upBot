@@ -4,7 +4,7 @@
 		"win": "2.2091",
 		"android": "2.2091"
 	},
-	"version": "3.0.0",
+	"version": "3.0.1",
 	"id": "l1up.l1upbot",
 	"name": "l1upBot",
 	"developer": "l1up",
@@ -218,9 +218,10 @@
 			"default": "{gd_dir}/renders"
 		},
 		"background_color": {
-			"name": "Menu background color",
+			"name": "Menu color",
+			"description": "The color of the menus' outline and of the macro list. White keeps the list dark.",
 			"type": "color",
-			"default": "#334499"
+			"default": "#FFFFFF"
 		},
 		"editor_keybinds": {
 			"name": "Keybinds on editor",
@@ -278,7 +279,8 @@
 			"../../resources/GJ_commentTop2_001_White.png",
 			"../../resources/menu-button.png",
 			"../../resources/menu-button-cheat.png",
-			"../../resources/cheat-icon.png"
+			"../../resources/cheat-icon.png",
+			"../../resources/square-box.png"
 		]
 	},
 	"links": {

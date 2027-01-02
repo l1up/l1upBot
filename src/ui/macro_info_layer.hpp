@@ -8,7 +8,7 @@ public:
 
     static MacroInfoLayer* create() {
         MacroInfoLayer* ret = new MacroInfoLayer();
-        if (ret->geode::Popup::init(417, 268, "square01_001.png", CCRectZero) && ret->setup()) {
+        if (ret->geode::Popup::init(417, 268, Utils::getTexture().c_str()) && ret->setup()) {
             ret->m_noElasticity = true;
             ret->autorelease();
             return ret;
@@ -21,6 +21,7 @@ private:
 
     bool setup() {
         setTitle("Current Macro");
+        Utils::setBackgroundColor(m_bgSprite);
         auto& g = Global::get();
 
         int playerInputs[2][3][2] = { { { 0, 0 }, { 0, 0 }, { 0, 0 } }, { { 0, 0 }, { 0, 0 }, { 0, 0 } } };

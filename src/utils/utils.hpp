@@ -15,7 +15,10 @@ public:
 
     static std::string formatTime(std::time_t time);
 
+    // The box behind every menu.
     static std::string getTexture();
+    // White unless another one was chosen.
+    static cocos2d::ccColor3B menuColor();
 
     // The mod's menu button (resources/menu-button.png), sized to match the
     // vanilla GJ_playBtn2_001.png at the given scale. Shows menu-button-cheat.png

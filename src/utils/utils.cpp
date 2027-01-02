@@ -241,11 +241,13 @@ std::string Utils::formatTime(std::time_t time) {
 }
 
 std::string Utils::getTexture() {
-    cocos2d::ccColor3B color = Mod::get()->getSettingValue<cocos2d::ccColor3B>("background_color");
-    
-	std::string texture = color == ccc3(51, 68, 153) ? "GJ_square02.png" : "GJ_square06.png";
+    return "square-box.png"_spr;
+}
 
-    return texture;
+cocos2d::ccColor3B Utils::menuColor() {
+    auto color = Mod::get()->getSettingValue<cocos2d::ccColor3B>("background_color");
+    // The default of older versions, which is still saved.
+    return color == ccc3(51, 68, 153) ? ccc3(255, 255, 255) : color;
 }
 
 std::string Utils::getSimplifiedString(std::string str) {
@@ -270,12 +272,7 @@ cocos2d::CCDrawNode* Utils::createDrawNode() {
 }
 
 void Utils::setBackgroundColor(cocos2d::CCRGBAProtocol* bg) {
-    cocos2d::ccColor3B color = Mod::get()->getSettingValue<cocos2d::ccColor3B>("background_color");
-
-	if (color == ccc3(51, 68, 153))
-		color = ccc3(255, 255, 255);
-
-	bg->setColor(color);
+    bg->setColor(menuColor());
 }
 
 namespace {

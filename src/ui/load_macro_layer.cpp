@@ -464,7 +464,10 @@ void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 	if (refresh)
 		contentLayer->setPositionY(prevScroll);
 
-	cocos2d::ccColor3B color = Mod::get()->getSettingValue<cocos2d::ccColor3B>("background_color");
+	// Dark like the menu, or in the color that was chosen.
+	cocos2d::ccColor3B color = Utils::menuColor();
+	bool plain = color == ccc3(255, 255, 255);
+	if (plain) color = ccc3(90, 90, 90);
 
 	CCArray* children = contentLayer->getChildren();
 	int it = 0;
@@ -496,21 +499,19 @@ void LoadMacroLayer::addList(bool refresh, float prevScroll) {
 	CCSprite* rightBorder = listLayer->getChildByType<CCSprite>(3);
 	CCSprite* leftBorder = listLayer->getChildByType<CCSprite>(2);
 
-	if (color != ccc3(51, 68, 153)) {
-		// White ones, in the menu's color, over the game's own.
-		auto cover = [&](CCSprite* border, char const* image, cocos2d::CCPoint anchor, float scaleX, float scaleY) {
-			CCSprite* sprite = CCSprite::create(image);
-			sprite->setScaleX(scaleX);
-			sprite->setScaleY(scaleY);
-			sprite->setColor(color);
-			sprite->setAnchorPoint(anchor);
-			border->addChild(sprite);
-		};
-		cover(topBorder, "GJ_commentTop2_001_White.png"_spr, { 0, 0 }, 1, 1);
-		cover(bottomBorder, "GJ_commentTop2_001_White.png"_spr, { 0, 1 }, 1, -1);
-		cover(rightBorder, "GJ_commentSide2_001_White.png"_spr, { 1, 0 }, -1, 1);
-		cover(leftBorder, "GJ_commentSide2_001_White.png"_spr, { 0, 0 }, 1, 1);
-	}
+	// White ones, in the menu's color, over the game's own.
+	auto cover = [&](CCSprite* border, char const* image, cocos2d::CCPoint anchor, float scaleX, float scaleY) {
+		CCSprite* sprite = CCSprite::create(image);
+		sprite->setScaleX(scaleX);
+		sprite->setScaleY(scaleY);
+		sprite->setColor(plain ? ccc3(40, 40, 40) : color);
+		sprite->setAnchorPoint(anchor);
+		border->addChild(sprite);
+	};
+	cover(topBorder, "GJ_commentTop2_001_White.png"_spr, { 0, 0 }, 1, 1);
+	cover(bottomBorder, "GJ_commentTop2_001_White.png"_spr, { 0, 1 }, 1, -1);
+	cover(rightBorder, "GJ_commentSide2_001_White.png"_spr, { 1, 0 }, -1, 1);
+	cover(leftBorder, "GJ_commentSide2_001_White.png"_spr, { 0, 0 }, 1, 1);
 
 	topBorder->setScaleX(0.945f);
 	topBorder->setScaleY(1.f);

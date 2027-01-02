@@ -1,3 +1,7 @@
+# 3.0.1
+* New look for the bot's menus
+* Updated about.md and README.md because they were unc
+
 # 3.0.0
 ## Rendering
 * **Renders are a lot faster**, and no longer stuck at the speed of the level
