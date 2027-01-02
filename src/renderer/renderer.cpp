@@ -1,6 +1,7 @@
 #include "../includes.hpp"
 #include "../ui/game_ui.hpp"
 #include "../utils/subprocess.hpp"
+#include "../ui/graphics_card_layer.hpp"
 #include "../utils/linux_ffmpeg.hpp"
 #include "../hacks/frame_stepper.hpp"
 #ifdef GEODE_IS_WINDOWS
@@ -534,10 +535,14 @@ void Renderer::toggle() {
             return;
         }
 
-        std::string codec = Mod::get()->getSavedValue<std::string>("render_codec");
+#ifdef GEODE_IS_ANDROID
+        std::string card;
+#else
+        std::string card = "\nGraphics card: <cl>" + GraphicsCardLayer::name(Mod::get()->getSavedValue<std::string>("render_codec")) + "</c>";
+#endif
         ask("Start Render",
             fmt::format("<cg>Start</c> rendering this level?\n<cl>{}x{}</c>, <cl>{} FPS</c>{}",
-                savedNumber("render_width2"), savedNumber("render_height"), savedNumber("render_fps"), codec.empty() ? "" : ", <cl>" + codec + "</c>"),
+                savedNumber("render_width2"), savedNumber("render_height"), savedNumber("render_fps"), card),
             "Cancel", "Start", [] {
                 auto& r = Global::get().renderer;
                 if (!r.running() && !r.saving) r.start();
@@ -722,7 +727,7 @@ void Renderer::start() {
         auto ffmpegFailed = [&] {
             logFfmpegError();
             std::string reason = ffmpegReason();
-            fail("ffmpeg <cr>couldn't make the video</c>. Check the codec and the args."
+            fail("ffmpeg <cr>couldn't make the video</c>. Try <cg>None</c> as the graphics card, and check the args."
                 + (reason.empty() ? "" : "\nIt said: <cy>" + reason + "</c>")
                 + (wantsLinux && !onLinux ? "\nYour <cl>system's own ffmpeg</c> couldn't be used either, the log says why." : ""));
         };

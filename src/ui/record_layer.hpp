@@ -49,7 +49,7 @@ public:
 	CCTextInputNode* heightInput = nullptr;
 	CCTextInputNode* bitrateInput = nullptr;
 	CCTextInputNode* fpsInput = nullptr;
-	CCTextInputNode* codecInput = nullptr;
+	CCMenuItemSpriteExtra* cardButton = nullptr; // not on Android
 	CCTextInputNode* seedInput = nullptr;
 	CCTextInputNode* tpsInput = nullptr;
 	CCTextInputNode* frameOffsetInput = nullptr;
@@ -107,7 +107,8 @@ public:
 
 	void openSaveMacro(CCObject*);
 
-	void showCodecPopup(CCObject*);
+	void openGraphicsCard(CCObject*);
+	void updateGraphicsCard();
 
 	void toggleRecording(CCObject*);
 

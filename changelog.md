@@ -1,5 +1,21 @@
 # 3.0.0
-* Optmizationahh
+## Rendering
+* **Renders are a lot faster**, and no longer stuck at the speed of the level
+* **Video and audio are recorded together**, so the level doesn't play a second time for the sound (Windows)
+* Pick your graphics card (NVIDIA, AMD or Intel) with a button for even faster renders, no more typing codecs (Windows)
+* NVIDIA cards work on Linux / Proton too, if ffmpeg is installed on your system
+* The bot asks before starting or stopping a render
+* If something goes wrong, the render stops right away and tells you why
+* The window no longer changes size when you start a render
+* Fixed the end screen showing up for a moment with "Hide endscreen" on
+* Fixed render presets forgetting the file extension
+
+## Everything else
+* The bot's menus and the trajectory are lighter on your game
+* Fixed the seed not being saved in macros
+* Fixed the speed showing 1 when no macro was loaded
+* Fixed a possible crash when loading or deleting a macro
+* + lots of cleanup and smaller fixes
 
 # 2.5.0
 * Fixed Frame Stepper input delay in specific cases

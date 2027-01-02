@@ -2,6 +2,7 @@
 #include "macro_editor.hpp"
 #include "game_ui.hpp"
 #include "render_presets_layer.hpp"
+#include "graphics_card_layer.hpp"
 #include "autoclicker_settings_layer.hpp"
 #include "trajectory_settings_layer.hpp"
 #include "frame_stepper_settings_layer.hpp"
@@ -335,14 +336,14 @@ void RecordLayer::textChanged(CCTextInputNode* node) {
     }
 
     std::string text = node->getString();
-    if (text.empty() && node != codecInput) return;
+    if (text.empty()) return;
 
     // Also when it's too long to be a number at all.
     if (node == fpsInput && numFromString<int>(text).unwrapOr(241) > 240)
         return fpsInput->setString(mod->getSavedValue<std::string>("render_fps").c_str());
 
     std::pair<CCTextInputNode*, char const*> const fields[] = {
-        { codecInput, "render_codec" }, { widthInput, "render_width2" }, { heightInput, "render_height" },
+        { widthInput, "render_width2" }, { heightInput, "render_height" },
         { bitrateInput, "render_bitrate" }, { fpsInput, "render_fps" }
     };
     for (auto [input, key] : fields)
@@ -397,8 +398,17 @@ void RecordLayer::openPresets(CCObject*) {
     RenderPresetsLayer::create()->show();
 }
 
-void RecordLayer::showCodecPopup(CCObject*) {
-    FLAlertLayer::create("Codec", "<cr>AMD:</c> h264_amf\n<cg>NVIDIA:</c> h264_nvenc\n<cl>INTEL:</c> h264_qsv\nI don't know: libx264", "Ok")->show();
+void RecordLayer::openGraphicsCard(CCObject*) {
+    GraphicsCardLayer::open([self = Ref<RecordLayer>(this)] { self->updateGraphicsCard(); });
+}
+
+// Shows the chosen one.
+void RecordLayer::updateGraphicsCard() {
+    if (cardButton) cardButton->removeFromParent();
+
+    auto* image = ButtonSprite::create(GraphicsCardLayer::name(mod->getSavedValue<std::string>("render_codec")).c_str());
+    float scale = std::min(0.5f, 62.f / image->getContentSize().width);
+    cardButton = ui::button(menu, image, { -60.5f, -59.5f }, scale, this, menu_selector(RecordLayer::openGraphicsCard));
 }
 
 void RecordLayer::updateDots() {
@@ -464,7 +474,8 @@ bool RecordLayer::setup() {
     ui::cornerBox(menu, { -212, 0 }, { 275, 169 }, 0.7f);
     ui::label(menu, "Render", { -116.5f, -9 }, 0.6f, 255, "goldFont.fnt");
     ui::label(menu, "X", { -114.5f, -31 }, 0.7f, 255, "chatFont.fnt");
-    ui::label(menu, "M", { -164, -59 }, 0.7f, 255, "chatFont.fnt");
+    ui::label(menu, "Mbps", { -159.5f, -59 }, 0.49f, 255, "chatFont.fnt")->limitLabelWidth(19.f, 0.49f, 0.1f);
+    ui::label(menu, "Bitrate", { -186, -76 }, 0.45f, 150, "chatFont.fnt");
     ui::label(menu, "FPS", { -108.5f, -59 }, 0.49f, 255, "chatFont.fnt");
 
     auto field = [&](char const* placeholder, CCPoint pos, CCSize size, char const* key, CCPoint boxPos, float boxWidth, char const* allowed = "0123456789") {
@@ -479,14 +490,9 @@ bool RecordLayer::setup() {
     fpsInput = field("FPS", { -133, -59 }, { 32, 20 }, "render_fps", { -148.5f, -49 }, 82);
     for (auto* input : { widthInput, heightInput, bitrateInput, fpsInput }) input->setMaxLabelScale(0.7f);
 
-    codecInput = field("Codec", { -70.5f, -62 }, { 79, 20 }, "render_codec", { -92, -49 }, 167, "0123456789abcdefghijklmnopqrstuvwxyz-_.\"\\/");
-    codecInput->setScale(0.75f);
-    codecInput->setMaxLabelWidth(74.f);
-
-#ifdef GEODE_IS_WINDOWS
-    CCLabelBMFont* question = CCLabelBMFont::create("?", "chatFont.fnt");
-    question->setOpacity(148);
-    ui::button(menu, question, { -26, -49 }, 0.65f, this, menu_selector(RecordLayer::showCodecPopup));
+#ifndef GEODE_IS_ANDROID
+    updateGraphicsCard();
+    ui::label(menu, "Graphics card", { -60.5f, -76 }, 0.45f, 150, "chatFont.fnt");
 #endif
 
     ui::folderButton(menu, { -177.5f, -97 }, 0.67f, this, menu_selector(RecordLayer::openPresets));
